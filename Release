@@ -1,0 +1,33 @@
+Architectures: iphoneos-arm64 iphoneos-arm64e
+Codename: ios
+Components: main
+Date: Thu, 17 Dec 2026 08:59:23 +0000
+Description: Orbit - free all-in-one tweak for iOS 16 and 17 (Dopamine & RootHide)
+Label: Orbit
+Origin: Orbit
+Suite: stable
+Version: 1.0
+MD5Sum:
+ 8e79d800850982e4645612da1a973e11             2354 Packages
+ b222f3d184532c9c69ed87249e582356              925 Packages.bz2
+ c0be4db097430b6288f1987496f70e8d              765 Packages.gz
+ fd107441d4bc70228641b4c0245434fe              824 Packages.xz
+ 4d956b4da9a3a3d59b30d22b78715154              752 Packages.zst
+SHA1:
+ affb72461a1c189857036c4bb67fc26632c0a51b             2354 Packages
+ 258dc1aa09ca8209184296d70e3742244f7947bc              925 Packages.bz2
+ 3132e46be277f1e8ed09cd3b131da048aaf10390              765 Packages.gz
+ 54e89eddb66ac745a4a97f4434954975909e4dcc              824 Packages.xz
+ 7d699c17f5d620883b4b18abde99c5a3a16c01c8              752 Packages.zst
+SHA256:
+ 2f9d98b4625a5732b8ff2b40a25697dbe38401a90a9f56d27c5d6028a02f164d             2354 Packages
+ f4a966f955e3c87ad2582e8c3643f4fe0413725157f6085b7ac0240373532b87              925 Packages.bz2
+ 33deceee83e19e15de01adeb0ecc9e1388c669716d917c11334e8bb175ed79c6              765 Packages.gz
+ d8d51715f27ca46c4577058ecb06e77df3c9e696f5cd07ec34cefc42d8d8f8b0              824 Packages.xz
+ d7ddb0a73a0deee344013f493f9de1ec04a44b365154a1903c70a551c5a72b73              752 Packages.zst
+SHA512:
+ 3671a1663114d2cceaf69bf23526e66c0cc7a808e3df1b618f322f087cb0a39d2fd3ab3fad802aa0f455e57cb7c03c3418eed7edc338130242c930055eeedd4f             2354 Packages
+ 39d5d062b57068f4e734957976157754bfaa418fbb846cca0bf223b547ea0b866dc41281e12c47305104884e21dc5b77c20aed5a7dfc1d4b9ec6eff7f399f4c3              925 Packages.bz2
+ 016c2a56b06a1ccff7deabe00d446f126b9be7d21da8814d5a834f538027edd7bff1f5196262ed99a7cd22ab0ccd5f48af64d622b021230513f89b7f4e1ff6cf              765 Packages.gz
+ b22d11ff7a3616cc8d87887ff59daa01a00f096845c450ec86e1431dee2a6505f68f413aa0c0adb9bea6c2eefa4ec65bb7dac2ac5e51bd7ed24b2578ecaabf9c              824 Packages.xz
+ 5dbb6f52175e8bd90b8a3a5e83a96745e2f428e811d54ad404cca57bbc1c5c94a831b9cdaf3f938cb25cf5bc27d0a6b375d3bcfda9f73255c59934975d666b68              752 Packages.zst

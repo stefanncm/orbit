@@ -1,0 +1,44 @@
+Package: com.stefanncm.orbit
+Version: 2.0.0
+Architecture: iphoneos-arm64
+Maintainer: stefanncm
+Installed-Size: 1076
+Depends: mobilesubstrate, preferenceloader, firmware (>= 16.0)
+Conflicts: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
+Replaces: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
+Filename: debs/Orbit_2.0.0_rootless_iphoneos-arm64.deb
+Size: 126280
+MD5sum: 25506d724edd8e3d5ba6aae3ff498958
+SHA1: 2cc2959b7f987ffb8d510608cf7f9ae8394010be
+SHA256: 78c96579d4f7b3f2e7273f679941097a6ba7a2c214b3ec6f561d60bfb91ce2d2
+Section: Tweaks
+Homepage: https://github.com/stefanncm/orbit
+Description: All-in-one tweak for iOS 16 and iOS 17 (Dopamine rootless and RootHide): Lock Screen, Phone, SpringBoard, App Switcher, Control Center, WhatsApp, Settings grouping and more, with backup and restore. Replaces Orbit16 and Orbit17 and keeps their settings.
+Author: stefanncm
+Depiction: https://stefanncm.github.io/orbit/depictions/orbit.html
+Icon: https://stefanncm.github.io/orbit/icon.png
+Name: Orbit
+Sileodepiction: https://stefanncm.github.io/orbit/depictions/orbit.json
+
+Package: com.stefanncm.orbit
+Version: 2.0.0
+Architecture: iphoneos-arm64e
+Maintainer: stefanncm
+Installed-Size: 1076
+Depends: mobilesubstrate, preferenceloader, firmware (>= 16.0)
+Conflicts: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
+Replaces: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
+Filename: debs/Orbit_2.0.0_roothide_iphoneos-arm64e.deb
+Size: 126200
+MD5sum: fb23f6d9dbecde82b5553c97f1603123
+SHA1: bcea0faae23d36bde5ea350b255ff681130034f9
+SHA256: bd0e6dc58059e1b7167a6930f0e376b612fe8158f07e6c8b71358ec2cf89e011
+Section: Tweaks
+Homepage: https://github.com/stefanncm/orbit
+Description: All-in-one tweak for iOS 16 and iOS 17 (Dopamine rootless and RootHide): Lock Screen, Phone, SpringBoard, App Switcher, Control Center, WhatsApp, Settings grouping and more, with backup and restore. Replaces Orbit16 and Orbit17 and keeps their settings.
+Author: stefanncm
+Depiction: https://stefanncm.github.io/orbit/depictions/orbit.html
+Icon: https://stefanncm.github.io/orbit/icon.png
+Name: Orbit
+Sileodepiction: https://stefanncm.github.io/orbit/depictions/orbit.json
+
