@@ -111,6 +111,8 @@
 			<string>Stops the full-screen CarPlay splash on the iPhone when CarPlay connects. The car screen is not affected. Respring after turning it on.</string>
 			<key>label</key>
 			<string>CarPlay</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -125,6 +127,8 @@
 			<string>disableCarPlayPopup</string>
 			<key>label</key>
 			<string>Disable CarPlay Popup</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 	</array>
 	<key>title</key>

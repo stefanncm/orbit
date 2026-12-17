@@ -59,6 +59,8 @@
 			<string>PSGroupCell</string>
 			<key>label</key>
 			<string>Tabs</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -73,6 +75,8 @@
 			<string>hideFavoritesTab</string>
 			<key>label</key>
 			<string>Hide Favorites</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -87,6 +91,8 @@
 			<string>hideRecentsTab</string>
 			<key>label</key>
 			<string>Hide Recents</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -101,6 +107,8 @@
 			<string>hideContactsTab</string>
 			<key>label</key>
 			<string>Hide Contacts</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -115,6 +123,8 @@
 			<string>hideDialerTab</string>
 			<key>label</key>
 			<string>Hide Keypad</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -129,6 +139,8 @@
 			<string>hideVoicemailTab</string>
 			<key>label</key>
 			<string>Hide Voicemail</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>action</key>
@@ -137,6 +149,8 @@
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>Tab Order</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -145,6 +159,8 @@
 			<string>Smart: time only for today's calls, date and time for older calls.</string>
 			<key>label</key>
 			<string>Recents</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -159,6 +175,8 @@
 			<string>showExactCallTime</string>
 			<key>label</key>
 			<string>Show Exact Call Time</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -171,6 +189,8 @@
 			<string>com.stefanncm.orbit</string>
 			<key>key</key>
 			<string>exactTimeFormat</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 			<key>validTitles</key>
 			<array>
 				<string>Smart</string>
@@ -187,6 +207,8 @@
 			<string>PSGroupCell</string>
 			<key>label</key>
 			<string>Other</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -201,6 +223,8 @@
 			<string>hideThirdPartyCalls</string>
 			<key>label</key>
 			<string>Hide Third-Party Calls in Recents</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -215,6 +239,8 @@
 			<string>hideDialerBackground</string>
 			<key>label</key>
 			<string>Hide Keypad Button Backgrounds</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -229,6 +255,8 @@
 			<string>hideCallBackground</string>
 			<key>label</key>
 			<string>Hide Call Button Background</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -243,6 +271,8 @@
 			<string>useCustomCallColor</string>
 			<key>label</key>
 			<string>Custom Call Button Color</string>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -256,6 +286,8 @@
 			<key>label</key>
 			<string>Hex Color</string>
 			<key>noAutoCorrect</key>
+			<true/>
+			<key>orbHideOnIPad</key>
 			<true/>
 			<key>placeholder</key>
 			<string>#34C759</string>

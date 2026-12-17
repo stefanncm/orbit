@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Games, ads and other apps no longer pause the music or video you're listening to. Turn it on, then close and reopen the apps you use (or respring). Calls, voice chat and recording still work as usual.</string>
+			<key>label</key>
+			<string>Music &amp; Video</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.orbit/prefs.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.stefanncm.orbit</string>
+			<key>key</key>
+			<string>audioProtect</string>
+			<key>label</key>
+			<string>Keep Music Playing</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Mix: the game or ad plays its sound together with your music.
+Mute: the game or ad is silent while your music plays, and gets its sound back when the music stops.</string>
+			<key>label</key>
+			<string>Other Apps' Sound</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.orbit/prefs.changed</string>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.stefanncm.orbit</string>
+			<key>key</key>
+			<string>audioOthersMode</string>
+			<key>validTitles</key>
+			<array>
+				<string>Mix</string>
+				<string>Mute</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Music and video players, and apps with calls or voice messages, may still pause the music. The common ones are already checked.</string>
+			<key>label</key>
+			<string>Players</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>showAudioPlayers</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Players</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>No notification sounds while music or a video is playing. Banners and vibration still come. Calls, alarms and timers still ring.</string>
+			<key>label</key>
+			<string>Notifications</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.orbit/prefs.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.stefanncm.orbit</string>
+			<key>key</key>
+			<string>audioSilenceNotifs</string>
+			<key>label</key>
+			<string>Silence Notification Sounds</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>Audio</string>
+</dict>
+</plist>

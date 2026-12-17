@@ -1628,6 +1628,8 @@ static void UpdateClearButton(UIViewController *vc) {
             // Right under the Dynamic Island (island bottom is about 48 pt from the top on iPhone 15 Pro)
             CGFloat x = pos == 1 ? W - sz.width - 20 : 20;
             CGFloat y = safe.top >= 50 ? 11 + 37 + 6 : MAX(safe.top + 8 - 28, 8);
+            // iPad: the status bar stays visible in the switcher, so go below it
+            if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) y = MAX(safe.top, 24) + 8;
             f = CGRectMake(x, y, sz.width, sz.height);
         }
         if (!CGRectEqualToRect(b.frame, f)) b.frame = f;
@@ -2844,6 +2846,201 @@ static void RespringRequested(CFNotificationCenterRef c, void *o, CFStringRef n,
     });
 }
 
+
+#pragma mark - Audio: keep music playing
+
+// Apps listed here may still pause the music (players, video apps, messengers). Orbit -> Audio -> Players.
+static NSArray<NSString *> *OrbDefaultAudioPlayers(void) {
+    return @[@"com.apple.Music", @"com.apple.podcasts", @"com.apple.mobilephone", @"com.apple.facetime", @"com.apple.MobileSMS", @"com.apple.VoiceMemos", @"com.apple.tv", @"com.apple.mobilesafari", @"com.apple.iBooks",
+             @"com.google.ios.youtube", @"com.google.ios.youtubemusic", @"com.google.ios.youtubekids",
+             @"com.spotify.client", @"com.soundcloud.TouchApp", @"com.aspiro.TIDAL", @"com.deezer.Deezer",
+             @"com.amazon.mp3.AppStore", @"com.audible.iphone", @"com.shazam.Shazam",
+             @"com.netflix.Netflix", @"com.amazon.aiv.AIVApp", @"com.disney.disneyplus", @"com.wbd.stream", @"com.hbo.hbonow",
+             @"tv.twitch", @"org.videolan.vlc-ios", @"com.firecore.infuse", @"com.plexapp.plex", @"com.google.chrome.ios",
+             @"com.zhiliaoapp.musically", @"com.burbn.instagram", @"com.facebook.Facebook", @"com.atebits.Tweetie2",
+             @"net.whatsapp.WhatsApp", @"ph.telegra.Telegraph", @"com.facebook.Messenger", @"com.hammerandchisel.discord",
+             @"com.skype.skype", @"us.zoom.videomeetings", @"com.microsoft.skype.teams"];
+}
+static NSString *gAudioBid;
+static BOOL AudioIsPlayerApp(void) {
+    id list = gPrefs[@"audioPlayers"];
+    NSArray *players = [list isKindOfClass:NSArray.class] ? list : OrbDefaultAudioPlayers();
+    return gAudioBid && [players containsObject:gAudioBid];
+}
+static BOOL AudioActive(void) { return B(@"audioProtect") && !AudioIsPlayerApp(); }
+static BOOL AudioMuteMode(void) { id v = gPrefs[@"audioOthersMode"]; return AudioActive() && [v respondsToSelector:@selector(intValue)] && [v intValue] == 1; }
+
+// Calls, voice chat and recording keep their normal behaviour.
+static void AudioAdjust(NSString **cat, NSString *mode, NSUInteger *opts) {
+    if (!AudioActive() || !*cat) return;
+    if ([*cat isEqualToString:@"AVAudioSessionCategoryRecord"] || [*cat isEqualToString:@"AVAudioSessionCategoryPlayAndRecord"]) return;
+    if ([mode isEqualToString:@"AVAudioSessionModeVoiceChat"] || [mode isEqualToString:@"AVAudioSessionModeVideoChat"] || [mode isEqualToString:@"AVAudioSessionModeGameChat"]) return;
+    NSString *before = *cat; NSUInteger beforeOpts = opts ? *opts : 0;
+    if ([*cat isEqualToString:@"AVAudioSessionCategorySoloAmbient"]) *cat = @"AVAudioSessionCategoryAmbient";
+    else if (opts && ([*cat isEqualToString:@"AVAudioSessionCategoryPlayback"] || [*cat isEqualToString:@"AVAudioSessionCategoryMultiRoute"])) *opts |= 1; // MixWithOthers
+    if (![before isEqualToString:*cat] || (opts && beforeOpts != *opts)) Log(@"audio: %@ (opts %lu) -> %@ (opts %lu)", before, (unsigned long)beforeOpts, *cat, (unsigned long)(opts ? *opts : 0));
+}
+// setCategory:error: has no options, so Playback goes through the options variant
+static BOOL (*orig_asSetCat)(id, SEL, NSString *, NSError **);
+static BOOL (*orig_asSetCatOpts)(id, SEL, NSString *, NSUInteger, NSError **);
+static BOOL new_asSetCat(id self, SEL _cmd, NSString *cat, NSError **err) {
+    if (AudioActive() && ([cat isEqualToString:@"AVAudioSessionCategoryPlayback"] || [cat isEqualToString:@"AVAudioSessionCategoryMultiRoute"]) && orig_asSetCatOpts) {
+        NSUInteger o = 0; AudioAdjust(&cat, nil, &o);
+        return orig_asSetCatOpts(self, @selector(setCategory:withOptions:error:), cat, o, err);
+    }
+    AudioAdjust(&cat, nil, NULL);
+    return orig_asSetCat(self, _cmd, cat, err);
+}
+static BOOL new_asSetCatOpts(id self, SEL _cmd, NSString *cat, NSUInteger o, NSError **err) {
+    AudioAdjust(&cat, nil, &o);
+    return orig_asSetCatOpts(self, _cmd, cat, o, err);
+}
+static BOOL (*orig_asSetCatMode)(id, SEL, NSString *, NSString *, NSUInteger, NSError **);
+static BOOL new_asSetCatMode(id self, SEL _cmd, NSString *cat, NSString *mode, NSUInteger o, NSError **err) {
+    AudioAdjust(&cat, mode, &o);
+    return orig_asSetCatMode(self, _cmd, cat, mode, o, err);
+}
+static BOOL (*orig_asSetCatPolicy)(id, SEL, NSString *, NSString *, NSUInteger, NSUInteger, NSError **);
+static BOOL new_asSetCatPolicy(id self, SEL _cmd, NSString *cat, NSString *mode, NSUInteger policy, NSUInteger o, NSError **err) {
+    AudioAdjust(&cat, mode, &o);
+    return orig_asSetCatPolicy(self, _cmd, cat, mode, policy, o, err);
+}
+
+// --- Mute mode: silence this app's sound while another app is playing ---
+static volatile BOOL gAudioMuteNow;
+// Low-level audio (games, Unity, FMOD): wrap the render callback and zero what it produces.
+typedef struct { AURenderCallback proc; void *refCon; } OrbRenderWrap;
+static OSStatus OrbRender(void *refCon, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts, UInt32 bus, UInt32 frames, AudioBufferList *io) {
+    OrbRenderWrap *w = (OrbRenderWrap *)refCon;
+    OSStatus r = w->proc(w->refCon, flags, ts, bus, frames, io);
+    if (gAudioMuteNow && io) {
+        for (UInt32 i = 0; i < io->mNumberBuffers; i++) if (io->mBuffers[i].mData) memset(io->mBuffers[i].mData, 0, io->mBuffers[i].mDataByteSize);
+        if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
+    }
+    return r;
+}
+static OSStatus (*orig_AUSetProperty)(AudioUnit, AudioUnitPropertyID, AudioUnitScope, AudioUnitElement, const void *, UInt32);
+static OSStatus new_AUSetProperty(AudioUnit unit, AudioUnitPropertyID pid, AudioUnitScope scope, AudioUnitElement el, const void *data, UInt32 size) {
+    if (pid == kAudioUnitProperty_SetRenderCallback && data && size >= sizeof(AURenderCallbackStruct) && AudioActive()) {
+        const AURenderCallbackStruct *cb = data;
+        if (cb->inputProc && cb->inputProc != OrbRender) {
+            OrbRenderWrap *w = malloc(sizeof(OrbRenderWrap)); // kept for the life of the unit
+            w->proc = cb->inputProc; w->refCon = cb->inputProcRefCon;
+            AURenderCallbackStruct wrapped = { OrbRender, w };
+            return orig_AUSetProperty(unit, pid, scope, el, &wrapped, sizeof(wrapped));
+        }
+    }
+    return orig_AUSetProperty(unit, pid, scope, el, data, size);
+}
+// AVPlayer (videos, most ads) and AVAudioPlayer: remember them and mute them while needed.
+static NSHashTable *gAudioPlayers;
+static const void *kOrbMutedByUs = &kOrbMutedByUs, *kOrbSavedVolume = &kOrbSavedVolume;
+static void AudioTrack(id p) { if (!AudioActive()) return; if (!gAudioPlayers) gAudioPlayers = [NSHashTable weakObjectsHashTable]; [gAudioPlayers addObject:p]; }
+static void (*orig_avpSetRate)(id, SEL, float);
+static void new_avpSetRate(id self, SEL _cmd, float r) { if (r != 0) AudioTrack(self); orig_avpSetRate(self, _cmd, r); }
+static void (*orig_avpPlay)(id, SEL);
+static void new_avpPlay(id self, SEL _cmd) { AudioTrack(self); orig_avpPlay(self, _cmd); }
+static BOOL (*orig_aapPlay)(id, SEL);
+static BOOL new_aapPlay(id self, SEL _cmd) { AudioTrack(self); return orig_aapPlay(self, _cmd); }
+static void (*orig_aapSetVolume)(id, SEL, float);
+static void new_aapSetVolume(id self, SEL _cmd, float v) {
+    if ([objc_getAssociatedObject(self, kOrbMutedByUs) boolValue]) { objc_setAssociatedObject(self, kOrbSavedVolume, @(v), OBJC_ASSOCIATION_RETAIN_NONATOMIC); return; }
+    orig_aapSetVolume(self, _cmd, v);
+}
+static void AudioApplyMute(void) {
+    BOOL mute = gAudioMuteNow;
+    Class avp = objc_getClass("AVPlayer"), aap = objc_getClass("AVAudioPlayer");
+    for (id p in gAudioPlayers.allObjects) {
+        BOOL ours = [objc_getAssociatedObject(p, kOrbMutedByUs) boolValue];
+        if (avp && [p isKindOfClass:avp]) {
+            if (mute && !ours && ![[p valueForKey:@"muted"] boolValue]) { [p setValue:@YES forKey:@"muted"]; objc_setAssociatedObject(p, kOrbMutedByUs, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            else if (!mute && ours) { [p setValue:@NO forKey:@"muted"]; objc_setAssociatedObject(p, kOrbMutedByUs, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        } else if (aap && [p isKindOfClass:aap] && orig_aapSetVolume) {
+            if (mute && !ours) {
+                objc_setAssociatedObject(p, kOrbSavedVolume, [p valueForKey:@"volume"], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                objc_setAssociatedObject(p, kOrbMutedByUs, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                orig_aapSetVolume(p, @selector(setVolume:), 0);
+            } else if (!mute && ours) {
+                objc_setAssociatedObject(p, kOrbMutedByUs, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                orig_aapSetVolume(p, @selector(setVolume:), [objc_getAssociatedObject(p, kOrbSavedVolume) ?: @1 floatValue]);
+            }
+        }
+    }
+}
+// Once a second while the app is open: is another app (the music) playing?
+static void AudioTick(void) {
+    BOOL want = NO;
+    if (AudioMuteMode() && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground) {
+        Class as = objc_getClass("AVAudioSession");
+        id session = as ? ((id (*)(id, SEL))objc_msgSend)(as, @selector(sharedInstance)) : nil;
+        if ([session respondsToSelector:@selector(secondaryAudioShouldBeSilencedHint)])
+            want = ((BOOL (*)(id, SEL))objc_msgSend)(session, @selector(secondaryAudioShouldBeSilencedHint));
+    }
+    if (want != gAudioMuteNow) Log(@"audio: %@ this app while other audio plays", want ? @"muting" : @"unmuting");
+    gAudioMuteNow = want;
+    AudioApplyMute();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ AudioTick(); });
+}
+
+static void TryHookAudio(void) {
+    static BOOL session, player, audioPlayer;
+    if (!session && objc_getClass("AVAudioSession")) {
+        session = YES;
+        Hook("AVAudioSession", @selector(setCategory:withOptions:error:), (IMP)new_asSetCatOpts, (IMP *)&orig_asSetCatOpts);
+        Hook("AVAudioSession", @selector(setCategory:error:), (IMP)new_asSetCat, (IMP *)&orig_asSetCat);
+        Hook("AVAudioSession", @selector(setCategory:mode:options:error:), (IMP)new_asSetCatMode, (IMP *)&orig_asSetCatMode);
+        Hook("AVAudioSession", @selector(setCategory:mode:routeSharingPolicy:options:error:), (IMP)new_asSetCatPolicy, (IMP *)&orig_asSetCatPolicy);
+        // apps that never pick a category get SoloAmbient, which stops the music: start them as Ambient
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!AudioActive()) return;
+            id s = ((id (*)(id, SEL))objc_msgSend)(objc_getClass("AVAudioSession"), @selector(sharedInstance));
+            if ([[s valueForKey:@"category"] isEqualToString:@"AVAudioSessionCategorySoloAmbient"])
+                ((BOOL (*)(id, SEL, NSString *, NSError **))objc_msgSend)(s, @selector(setCategory:error:), @"AVAudioSessionCategoryAmbient", NULL);
+        });
+    }
+    if (!player && objc_getClass("AVPlayer")) {
+        player = YES;
+        Hook("AVPlayer", @selector(setRate:), (IMP)new_avpSetRate, (IMP *)&orig_avpSetRate);
+        Hook("AVPlayer", @selector(play), (IMP)new_avpPlay, (IMP *)&orig_avpPlay);
+    }
+    if (!audioPlayer && objc_getClass("AVAudioPlayer")) {
+        audioPlayer = YES;
+        Hook("AVAudioPlayer", @selector(play), (IMP)new_aapPlay, (IMP *)&orig_aapPlay);
+        Hook("AVAudioPlayer", @selector(setVolume:), (IMP)new_aapSetVolume, (IMP *)&orig_aapSetVolume);
+    }
+}
+static void AudioImageAdded(const struct mach_header *mh, intptr_t slide) {
+    Dl_info info;
+    if (!dladdr(mh, &info) || !info.dli_fname) return;
+    if (!strstr(info.dli_fname, "AVFAudio") && !strstr(info.dli_fname, "AVFoundation")) return;
+    dispatch_async(dispatch_get_main_queue(), ^{ TryHookAudio(); });
+}
+static void InitAudio(NSString *bid) {
+    gAudioBid = bid;
+    // only when the feature is on as the app starts (turning it on applies to apps opened afterwards),
+    // and never in the player apps; after that, the switch and the mode are checked live
+    if (!AudioActive()) return;
+    Log(@"audio: keeping other apps' music playing in %@", bid);
+    MSHookFunction((void *)AudioUnitSetProperty, (void *)new_AUSetProperty, (void **)&orig_AUSetProperty);
+    TryHookAudio();
+    _dyld_register_func_for_add_image(AudioImageAdded);
+    dispatch_async(dispatch_get_main_queue(), ^{ AudioTick(); });
+}
+
+// SpringBoard: no notification sounds while music or a video is playing (banners and vibration stay)
+static BOOL (*orig_ncPlaySound)(id, SEL, id, id);
+static BOOL new_ncPlaySound(id self, SEL _cmd, id request, id dest) {
+    if (B(@"audioSilenceNotifs")) {
+        Class mc = objc_getClass("SBMediaController");
+        id m = mc ? ((id (*)(id, SEL))objc_msgSend)(mc, @selector(sharedInstance)) : nil;
+        if ([m respondsToSelector:@selector(isPlaying)] && ((BOOL (*)(id, SEL))objc_msgSend)(m, @selector(isPlaying))) return NO;
+    }
+    return orig_ncPlaySound(self, _cmd, request, dest);
+}
+static void InitAudioSpringBoard(void) {
+    Hook("SBNCSoundController", @selector(playSoundForNotificationRequest:presentingDestination:), (IMP)new_ncPlaySound, (IMP *)&orig_ncPlaySound);
+}
+
 static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef u) {
     if (!gIsSpringBoard) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ LoadPrefs(); }); return; }
     LoadPrefs();
@@ -2890,6 +3087,7 @@ __attribute__((constructor)) static void OrbitInit(void) {
             InitControlCenter();
             InitCallConfirm();
             if (B(@"replaceDictationKey")) InitKeyboard();
+            InitAudioSpringBoard();
         }
         else {
             if ([bid isEqualToString:@"com.apple.mobilephone"]) InitPhone();
@@ -2904,6 +3102,8 @@ __attribute__((constructor)) static void OrbitInit(void) {
             if ([bid isEqualToString:@"com.apple.mobilesafari"]) InitSafari();
             if ([bid isEqualToString:@"com.apple.Preferences"]) InitSettingsGroups();
             InitWhatsApp();
+            // keep music playing: every app, but only processes that are real apps (not extensions or services)
+            if (bid && [NSBundle.mainBundle.bundlePath hasSuffix:@".app"] && ![bid isEqualToString:@"com.apple.ScreenshotServicesService"]) InitAudio(bid);
             if (![bid isEqualToString:@"com.apple.mobilephone"]) return; // other apps: keyboard, calls, App Store, Safari
         }
         WriteReport();

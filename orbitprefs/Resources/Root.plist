@@ -116,6 +116,16 @@
 			<key>detail</key>
 			<string>OrbSubListController</string>
 			<key>label</key>
+			<string>Audio</string>
+			<key>plistName</key>
+			<string>Audio</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>detail</key>
+			<string>OrbSubListController</string>
+			<key>label</key>
 			<string>WhatsApp</string>
 			<key>plistName</key>
 			<string>WhatsApp</string>

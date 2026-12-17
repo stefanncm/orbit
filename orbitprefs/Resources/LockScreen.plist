@@ -159,6 +159,8 @@
 			<string>Hide Flashlight</string>
 			<key>orbHideOnHomeButton</key>
 			<true/>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -174,6 +176,8 @@
 			<key>label</key>
 			<string>Hide Camera</string>
 			<key>orbHideOnHomeButton</key>
+			<true/>
+			<key>orbHideOnIPad</key>
 			<true/>
 		</dict>
 		<dict>
@@ -191,6 +195,8 @@
 			<string>Hide Button Images</string>
 			<key>orbHideOnHomeButton</key>
 			<true/>
+			<key>orbHideOnIPad</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -206,6 +212,8 @@
 			<key>label</key>
 			<string>Hide Button Background</string>
 			<key>orbHideOnHomeButton</key>
+			<true/>
+			<key>orbHideOnIPad</key>
 			<true/>
 		</dict>
 		<dict>
