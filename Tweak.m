@@ -2871,7 +2871,7 @@ static BOOL AudioActive(void) { return B(@"audioProtect") && !AudioIsPlayerApp()
 static BOOL AudioMuteMode(void) { id v = gPrefs[@"audioOthersMode"]; return AudioActive() && [v respondsToSelector:@selector(intValue)] && [v intValue] == 1; }
 
 // Calls, voice chat and recording keep their normal behaviour.
-static void AudioAdjust(NSString **cat, NSString *mode, NSUInteger *opts) {
+static void AudioAdjust(NSString * __strong *cat, NSString *mode, NSUInteger *opts) {
     if (!AudioActive() || !*cat) return;
     if ([*cat isEqualToString:@"AVAudioSessionCategoryRecord"] || [*cat isEqualToString:@"AVAudioSessionCategoryPlayAndRecord"]) return;
     if ([mode isEqualToString:@"AVAudioSessionModeVoiceChat"] || [mode isEqualToString:@"AVAudioSessionModeVideoChat"] || [mode isEqualToString:@"AVAudioSessionModeGameChat"]) return;
@@ -2962,7 +2962,7 @@ static void AudioApplyMute(void) {
                 orig_aapSetVolume(p, @selector(setVolume:), 0);
             } else if (!mute && ours) {
                 objc_setAssociatedObject(p, kOrbMutedByUs, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                orig_aapSetVolume(p, @selector(setVolume:), [objc_getAssociatedObject(p, kOrbSavedVolume) ?: @1 floatValue]);
+                orig_aapSetVolume(p, @selector(setVolume:), [(objc_getAssociatedObject(p, kOrbSavedVolume) ?: @1) floatValue]);
             }
         }
     }
