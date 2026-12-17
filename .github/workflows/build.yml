@@ -70,7 +70,7 @@ jobs:
           tag_name: latest
           name: Orbit (latest build)
           body: |
-            Orbit for iOS 16 and iOS 17 on Dopamine (replaces Orbit16 and Orbit17, keeps their settings).
+            Orbit for iOS 15, 16 and 17 on Dopamine (replaces Orbit16 and Orbit17, keeps their settings).
             Easiest: add the Sileo source https://stefanncm.github.io/orbit/ - Sileo picks the right build.
             Or install the deb by hand with Sileo or Filza, then do a userspace reboot:
             - normal Dopamine (rootless): the file ending in _rootless_iphoneos-arm64.deb

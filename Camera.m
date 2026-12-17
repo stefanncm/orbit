@@ -70,7 +70,7 @@ static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, cons
 
 __attribute__((constructor)) static void OrbitCameraInit(void) {
     @autoreleasepool {
-        if (@available(iOS 16.0, *)) {} else return;   // iOS 16 and 17
+        if (@available(iOS 15.0, *)) {} else return;   // iOS 15, 16 and 17
         LoadPref();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, PrefsChanged,
                                         CFSTR("com.stefanncm.orbit/prefs.changed"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);

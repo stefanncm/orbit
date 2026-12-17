@@ -1,11 +1,11 @@
 // Orbit - Copyright (C) 2026 stefanncm
 // Licensed under the GNU General Public License v3.0 or later. See LICENSE.
 
-// Orbit - one tweak for iOS 16 and iOS 17 (Dopamine rootless and RootHide), merged from Orbit16 and Orbit17.
+// Orbit - one tweak for iOS 15, 16 and 17 (Dopamine rootless and RootHide), merged from Orbit16 and Orbit17.
 // Has its own settings page (Settings > Orbit, domain com.stefanncm.orbit).
 // Every hook checks that the class/method exists first, so a missing class on
 // either iOS is skipped and logged instead of crashing SpringBoard.
-// Code that only applies to iOS 16 is behind gIOS16, so iOS 17 behaves exactly like Orbit17 did.
+// Code that only applies to iOS 15/16 is behind gBefore17, so iOS 17 behaves exactly like Orbit17 did.
 // A report of what was hooked/missing is written for debugging:
 //   SpringBoard: /var/mobile/Documents/Orbit-SpringBoard.txt
 //   Phone:       NSLog lines starting with [Orbit] (Console app / oslog)
@@ -28,8 +28,9 @@ static NSString *DeviceModel(void) {
     return uname(&u) == 0 ? @(u.machine) : @"?";
 }
 
-// YES on iOS 16, NO on iOS 17 (set first thing in the constructor)
-static BOOL gIOS16;
+// YES on iOS 15 and 16, NO on iOS 17 (set first thing in the constructor).
+// The fixes written for iOS 16 (Lock Screen date view, Control Center sliders, screenshot sound) apply to iOS 15 too.
+static BOOL gBefore17;
 
 #pragma mark - Prefs
 
@@ -87,7 +88,7 @@ static void LoadPrefs(void) {
     }
     if (d.count == 0 && gIsSpringBoard) {
         // first run of Orbit: carry the settings over from Orbit16 / Orbit17 (and their older names)
-        NSArray *olds = gIOS16 ? @[@"com.stefanncm.orbit16", @"com.stefanncm.orbit17", @"com.local.orbit16"]
+        NSArray *olds = gBefore17 ? @[@"com.stefanncm.orbit16", @"com.stefanncm.orbit17", @"com.local.orbit16"]
                                : @[@"com.stefanncm.orbit17", @"com.stefanncm.orbit16", @"com.local.orbit17", @"com.local.jynx17"];
         for (NSString *oldName in olds) {
             CFStringRef old = (__bridge CFStringRef)oldName;
@@ -684,7 +685,7 @@ static void TryHookProminent(void) {
         Hook("CSProminentSubtitleDateView", @selector(didMoveToWindow), (IMP)new_SubDate_didMove, (IMP *)&orig_SubDate_didMove);
         dateDone = YES;
     }
-    if (gIOS16 && !displayDone && objc_getClass("CSProminentDisplayView")) {
+    if (gBefore17 && !displayDone && objc_getClass("CSProminentDisplayView")) {
         Hook("CSProminentDisplayView", @selector(layoutSubviews), (IMP)new_ProminentDisplay_layout, (IMP *)&orig_ProminentDisplay_layout);
         displayDone = YES;
     }
@@ -808,7 +809,7 @@ static void InitSpringBoard(void) {
     TryHookProminent();
     if (!objc_getClass("CSProminentTimeView")) { Log(@"CoverSheetKit not loaded yet: lock screen clock hooks wait for it"); _dyld_register_func_for_add_image(CoverSheetKitAdded); }
     Hook("SBFLockScreenDateSubtitleView", @selector(layoutSubviews), (IMP)new_DateSub_layout, (IMP *)&orig_DateSub_layout);
-    if (gIOS16) Hook("SBFLockScreenDateView", @selector(layoutSubviews), (IMP)new_LSDateView_layout, (IMP *)&orig_LSDateView_layout);
+    if (gBefore17) Hook("SBFLockScreenDateView", @selector(layoutSubviews), (IMP)new_LSDateView_layout, (IMP *)&orig_LSDateView_layout);
     Hook("SBUIPasscodeLockNumberPad", @selector(setShowsEmergencyCallButton:), (IMP)new_setShowsEmergency, (IMP *)&orig_setShowsEmergency);
     Hook("SBUIPasscodeLockNumberPad", @selector(setShowsBackspaceButton:), (IMP)new_setShowsBackspace, (IMP *)&orig_setShowsBackspace);
     Hook("SBUIPasscodeLockNumberPad", @selector(setShowsCancelButton:), (IMP)new_setShowsCancel, (IMP *)&orig_setShowsCancel);
@@ -1175,7 +1176,7 @@ static void ScreenshotServicesAdded(const struct mach_header *mh, intptr_t slide
 }
 static void HookScreenshotSound(NSArray *hints) {
     HookAnywhere(@selector(playScreenshotSound), hints, (IMP)new_playScreenshotSound, (IMP *)&orig_playScreenshotSound);
-    if (!gIOS16) return;
+    if (!gBefore17) return;
     TryHookSSCapturerSound();
     if (!objc_getClass("SSScreenCapturer")) _dyld_register_func_for_add_image(ScreenshotServicesAdded);
 }
@@ -1716,12 +1717,12 @@ static BOOL ClassNameHas(UIView *v, NSArray<NSString *> *parts) {
     return NO;
 }
 static BOOL IsGlyphLike(UIView *v) {
-    if (!gIOS16) return NO; // iOS 17: Orbit17 rounded everything module-sized
+    if (!gBefore17) return NO; // iOS 17: Orbit17 rounded everything module-sized
     if ([v isKindOfClass:UILabel.class] || [v isKindOfClass:UIImageView.class]) return YES;
     return ClassNameHas(v, @[@"Glyph", @"PackageView", @"Label", @"Icon", @"Image", @"Title", @"Text"]);
 }
 static BOOL IsBackgroundLike(UIView *v) {
-    if (!gIOS16) return YES;
+    if (!gBefore17) return YES;
     if ([v isKindOfClass:UIVisualEffectView.class]) return YES;
     return ClassNameHas(v, @[@"Material", @"Background", @"Backdrop", @"Platter", @"Highlight", @"Fill", @"Track", @"Slider"]);
 }
@@ -1745,7 +1746,7 @@ static void FlattenFillLayers(CALayer *layer, CGSize slider, int depth) {
     }
 }
 static void FixSliderFill(UIView *slider) {
-    if (!gIOS16) return; // iOS 16 slider fill fix
+    if (!gBefore17) return; // iOS 16 slider fill fix
     static BOOL busy; // ApplyRadius calls the slider's radius setters, which are hooked and come back here
     if (busy) return;
     CGSize sz = slider.bounds.size;
@@ -1756,9 +1757,9 @@ static void FixSliderFill(UIView *slider) {
     FlattenFillLayers(slider.layer, sz, 0);
     busy = NO;
 }
-static BOOL IsSliderView(UIView *v) { return gIOS16 && ClassNameHas(v, @[@"Slider"]) && !IsGlyphLike(v); }
+static BOOL IsSliderView(UIView *v) { return gBefore17 && ClassNameHas(v, @[@"Slider"]) && !IsGlyphLike(v); }
 static void FixSlidersIn(UIView *v, int depth) {
-    if (!gIOS16) return;
+    if (!gBefore17) return;
     if (depth > 6) return;
     for (UIView *sv in v.subviews) {
         if (IsSliderView(sv)) FixSliderFill(sv);
@@ -1816,7 +1817,7 @@ static void HookSliderLayout(const char *clsName) {
     Log(@"hooked -[%s layoutSubviews] (slider fill)", clsName);
 }
 static void HookSliderRadiusSetters(void) {
-    if (gIOS16) for (NSString *cls in @[@"CCUIContinuousSliderView", @"CCUISteppedSliderView"]) HookSliderLayout(cls.UTF8String);
+    if (gBefore17) for (NSString *cls in @[@"CCUIContinuousSliderView", @"CCUISteppedSliderView"]) HookSliderLayout(cls.UTF8String);
     for (NSString *cls in @[@"CCUIContinuousSliderView", @"CCUISteppedSliderView", @"_CCUIBaseSliderContentView", @"CCUIContentModuleContentContainerView", @"CCUIButtonModuleView"])
         for (NSString *sel in @[@"setContinuousSliderCornerRadius:", @"setContinuousCornerRadius:", @"_setContinuousCornerRadius:"])
             ForceRadiusSetter(cls.UTF8String, sel);
@@ -1890,7 +1891,7 @@ static void RoundModuleSiblings(UIView *content) {
         if (sib == content) continue;
         CGSize s2 = sib.bounds.size;
         if (fabs(s2.width - sz.width) < 16 && fabs(s2.height - sz.height) < 16 && s2.width > 20 && s2.height > 20 && !IsGlyphLike(sib)) {
-            if (gIOS16) RoundLayerOfModule(sib);
+            if (gBefore17) RoundLayerOfModule(sib);
             else { ApplyRadius(sib, r); if (!sib.clipsToBounds && ![sib isKindOfClass:UIVisualEffectView.class]) sib.clipsToBounds = YES; }
             RoundInnerLayers(sib, s2, 0);
         }
@@ -2842,9 +2843,9 @@ static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, cons
 
 __attribute__((constructor)) static void OrbitInit(void) {
     @autoreleasepool {
-        // iOS 16 and 17
-        if (@available(iOS 16.0, *)) {} else return;
-        gIOS16 = ![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){17, 0, 0}];
+        // iOS 15, 16 and 17
+        if (@available(iOS 15.0, *)) {} else return;
+        gBefore17 = ![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){17, 0, 0}];
         gReport = [NSMutableString string];
         NSString *bid = NSBundle.mainBundle.bundleIdentifier;
         gIsSpringBoard = [bid isEqualToString:@"com.apple.springboard"];

@@ -169,7 +169,7 @@
 			<string>PSGroupCell</string>
 			<key>footerText</key>
 			<string>Orbit @VERSION@
-For iOS 16 and 17 · Dopamine &amp; RootHide</string>
+For iOS 15, 16 and 17 · Dopamine &amp; RootHide</string>
 			<key>label</key>
 			<string></string>
 		</dict>
