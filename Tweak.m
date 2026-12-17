@@ -31,6 +31,10 @@ static NSString *DeviceModel(void) {
 // YES on iOS 15 and 16, NO on iOS 17 (set first thing in the constructor).
 // The fixes written for iOS 16 (Lock Screen date view, Control Center sliders, screenshot sound) apply to iOS 15 too.
 static BOOL gBefore17;
+// YES on iOS 15. While the constructor runs, dyld holds its loader lock; on iOS 15 scanning every
+// class of the SpringBoard frameworks at that moment deadlocked SpringBoard against a FrontBoard
+// thread (stackshot 17 Dec 2026). So on iOS 15 those scans wait until the constructor has returned.
+static BOOL gIOS15, gDeferScans;
 
 #pragma mark - Prefs
 
@@ -224,6 +228,11 @@ static Class FindDeclaringClass(SEL sel, NSArray<NSString *> *imageHints) {
 }
 
 static BOOL HookAnywhere(SEL sel, NSArray *hints, IMP imp, IMP *orig) {
+    if (gDeferScans) {
+        Log(@"iOS 15: search for -%s runs after startup", sel_getName(sel));
+        dispatch_async(dispatch_get_main_queue(), ^{ HookAnywhere(sel, hints, imp, orig); if (gIsSpringBoard) WriteReport(); });
+        return YES;
+    }
     Class c = FindDeclaringClass(sel, hints);
     if (!c) { Log(@"MISSING any class with -%s", sel_getName(sel)); return NO; }
     MSHookMessageEx(c, sel, imp, orig);
@@ -807,7 +816,7 @@ static void InitSpringBoard(void) {
     Hook("SBUIProudLockIconView", @selector(layoutSubviews), (IMP)new_ProudLock_layout, (IMP *)&orig_ProudLock_layout);
     Hook("CSStatusTextView", @selector(layoutSubviews), (IMP)new_StatusText_layout, (IMP *)&orig_StatusText_layout);
     TryHookProminent();
-    if (!objc_getClass("CSProminentTimeView")) { Log(@"CoverSheetKit not loaded yet: lock screen clock hooks wait for it"); _dyld_register_func_for_add_image(CoverSheetKitAdded); }
+    if (!gIOS15 && !objc_getClass("CSProminentTimeView")) { Log(@"CoverSheetKit not loaded yet: lock screen clock hooks wait for it"); _dyld_register_func_for_add_image(CoverSheetKitAdded); }
     Hook("SBFLockScreenDateSubtitleView", @selector(layoutSubviews), (IMP)new_DateSub_layout, (IMP *)&orig_DateSub_layout);
     if (gBefore17) Hook("SBFLockScreenDateView", @selector(layoutSubviews), (IMP)new_LSDateView_layout, (IMP *)&orig_LSDateView_layout);
     Hook("SBUIPasscodeLockNumberPad", @selector(setShowsEmergencyCallButton:), (IMP)new_setShowsEmergency, (IMP *)&orig_setShowsEmergency);
@@ -2846,6 +2855,12 @@ __attribute__((constructor)) static void OrbitInit(void) {
         // iOS 15, 16 and 17
         if (@available(iOS 15.0, *)) {} else return;
         gBefore17 = ![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){17, 0, 0}];
+        gIOS15 = ![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){16, 0, 0}];
+        if (gIOS15) {
+            gDeferScans = YES;
+            // queued first, so it runs before the deferred searches
+            dispatch_async(dispatch_get_main_queue(), ^{ gDeferScans = NO; });
+        }
         gReport = [NSMutableString string];
         NSString *bid = NSBundle.mainBundle.bundleIdentifier;
         gIsSpringBoard = [bid isEqualToString:@"com.apple.springboard"];
