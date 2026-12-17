@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1A1A52"/>
+      <stop offset="0.55" stop-color="#2C2380"/>
+      <stop offset="1" stop-color="#4A2FC0"/>
+    </linearGradient>
+    <radialGradient id="ocean" cx="0.38" cy="0.32" r="0.8">
+      <stop offset="0" stop-color="#6FC3FF"/>
+      <stop offset="0.6" stop-color="#2F7FE0"/>
+      <stop offset="1" stop-color="#1B4BA8"/>
+    </radialGradient>
+    <radialGradient id="shade" cx="0.3" cy="0.25" r="0.95">
+      <stop offset="0.55" stop-color="#000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0A0830" stop-opacity="0.55"/>
+    </radialGradient>
+    <radialGradient id="atmo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.78" stop-color="#7FD0FF" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#7FD0FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="moon" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="#F4F4FA"/><stop offset="1" stop-color="#A9AAC2"/></radialGradient>
+    <clipPath id="sq"><rect width="1024" height="1024" rx="228"/></clipPath>
+    <clipPath id="earth"><circle cx="512" cy="512" r="210"/></clipPath>
+    <!-- lower half of the tilted frame = the part of the ring in front of Earth -->
+    <clipPath id="front"><rect x="0" y="512" width="1024" height="600"/></clipPath>
+  </defs>
+  <g clip-path="url(#sq)">
+    <rect width="1024" height="1024" fill="url(#bg)"/>
+    <g fill="#FFFFFF">
+      <circle cx="170" cy="190" r="7" opacity="0.7"/><circle cx="700" cy="150" r="6" opacity="0.6"/>
+      <circle cx="900" cy="560" r="5" opacity="0.5"/><circle cx="130" cy="720" r="6" opacity="0.5"/>
+      <circle cx="320" cy="900" r="5" opacity="0.45"/><circle cx="780" cy="890" r="7" opacity="0.6"/>
+      <circle cx="580" cy="110" r="4" opacity="0.5"/>
+    </g>
+    <g transform="translate(512 512) scale(1.15) translate(-512 -512)">
+    <!-- moon, top right -->
+    <circle cx="812" cy="230" r="50" fill="url(#moon)"/>
+    <circle cx="797" cy="218" r="10" fill="#9C9DB8" opacity="0.6"/><circle cx="829" cy="250" r="7" fill="#9C9DB8" opacity="0.6"/>
+
+    <g transform="rotate(-20 512 512)">
+      <!-- ring behind Earth -->
+      <ellipse cx="512" cy="512" rx="420" ry="150" fill="none" stroke="#8FB8FF" stroke-width="24"/>
+    </g>
+    <!-- Earth -->
+    <circle cx="512" cy="512" r="250" fill="url(#atmo)"/>
+    <circle cx="512" cy="512" r="210" fill="url(#ocean)"/>
+    <g clip-path="url(#earth)" fill="#3DD68C">
+      <path d="M380 340 C430 300 520 320 540 370 C555 410 500 420 480 460 C465 495 420 500 400 470 C380 440 340 420 350 385 Z"/>
+      <path d="M560 470 C610 440 680 460 690 520 C700 580 650 600 640 660 C630 710 580 720 565 680 C550 640 575 600 555 560 C540 530 530 490 560 470 Z"/>
+      <path d="M600 330 C640 320 690 340 700 380 C705 405 670 410 650 400 C625 390 590 360 600 330 Z"/>
+      <path d="M330 560 C360 540 410 560 410 600 C410 630 380 640 360 630 C335 615 315 580 330 560 Z"/>
+    </g>
+    <g clip-path="url(#earth)" fill="#FFFFFF" opacity="0.55">
+      <ellipse cx="450" cy="560" rx="60" ry="14"/><ellipse cx="610" cy="420" rx="45" ry="11"/>
+    </g>
+    <circle cx="512" cy="512" r="210" fill="url(#shade)"/>
+    <g transform="rotate(-20 512 512)">
+      <!-- ring in front of Earth -->
+      <ellipse cx="512" cy="512" rx="420" ry="150" fill="none" stroke="#8FB8FF" stroke-width="24" clip-path="url(#front)"/>
+      <!-- space station on the ring (front left) -->
+      <g transform="translate(230 622) rotate(14)">
+        <rect x="-90" y="-6" width="180" height="12" rx="6" fill="#D9DEEA"/>
+        <g fill="#2F6BFF" stroke="#BFD3FF" stroke-width="5">
+          <rect x="-150" y="-44" width="62" height="88" rx="6"/>
+          <rect x="88" y="-44" width="62" height="88" rx="6"/>
+        </g>
+        <g stroke="#BFD3FF" stroke-width="4">
+          <line x1="-119" y1="-44" x2="-119" y2="44"/><line x1="-150" y1="0" x2="-88" y2="0"/>
+          <line x1="119" y1="-44" x2="119" y2="44"/><line x1="88" y1="0" x2="150" y2="0"/>
+        </g>
+        <rect x="-34" y="-26" width="68" height="52" rx="14" fill="#F2F4FA"/>
+        <rect x="-14" y="-40" width="28" height="80" rx="10" fill="#FFC446"/>
+        <circle cx="0" cy="0" r="9" fill="#2C2380"/>
+      </g>
+    </g>
+    </g>
+  </g>
+</svg>
