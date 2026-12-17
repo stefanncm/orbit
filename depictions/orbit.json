@@ -22,7 +22,7 @@
         {
           "class": "DepictionTableTextView",
           "title": "Version",
-          "text": "2.0.0"
+          "text": "2.0.1"
         },
         {
           "class": "DepictionTableTextView",
