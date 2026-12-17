@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Removes the ability to open Control Center. To turn it back on, switch this off here and respring.</string>
+			<key>label</key>
+			<string>Control Center</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.orbit/prefs.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.stefanncm.orbit</string>
+			<key>key</key>
+			<string>disableCCGB</string>
+			<key>label</key>
+			<string>Disable Completely</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Makes modules appear as a circle (wide modules become a capsule), also after a long press.</string>
+			<key>label</key>
+			<string>Modules</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.orbit/prefs.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.stefanncm.orbit</string>
+			<key>key</key>
+			<string>useRoundedCCModules</string>
+			<key>label</key>
+			<string>Use Rounded Modules</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Removes the text shown when a Connectivity toggle changes.</string>
+			<key>label</key>
+			<string>Toggle Hints</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.orbit/prefs.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.stefanncm.orbit</string>
+			<key>key</key>
+			<string>hideCCHints</string>
+			<key>label</key>
+			<string>Hide Toggle Hints</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Turning Bluetooth or Wi-Fi off in Control Center really switches them off, instead of only disconnecting until tomorrow.</string>
+			<key>label</key>
+			<string>Connectivity</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.orbit/prefs.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.stefanncm.orbit</string>
+			<key>key</key>
+			<string>disableRadiosOnTap</string>
+			<key>label</key>
+			<string>Bluetooth &amp; WiFi</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>Control Center</string>
+</dict>
+</plist>

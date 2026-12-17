@@ -1,0 +1,124 @@
+name: Build rootless + roothide debs
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: brew install ldid make xz dpkg
+
+      - name: Install Theos (RootHide fork, builds rootless and roothide) + iOS SDK
+        run: |
+          git clone --recursive --depth 1 https://github.com/roothide/theos.git "$HOME/theos"
+          git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          mkdir -p "$HOME/theos/sdks"
+          cp -R "$RUNNER_TEMP/sdks/iPhoneOS16.5.sdk" "$HOME/theos/sdks/"
+
+      - name: Stamp version into settings page
+        run: |
+          VER=$(grep '^Version:' control | awk '{print $2}')
+          sed -i '' "s/@VERSION@/$VER/" orbitprefs/Resources/Root.plist
+
+      - name: Build both schemes
+        run: |
+          mkdir -p out
+          for SCHEME in rootless roothide; do
+            echo "::group::Build $SCHEME"
+            rm -rf .theos packages orbitprefs/.theos orbithelper/.theos
+            gmake package FINALPACKAGE=1 THEOS="$HOME/theos" THEOS_PACKAGE_SCHEME=$SCHEME
+            DEB=$(ls packages/*.deb | head -1)
+            ARCH=$(dpkg-deb -f "$DEB" Architecture)
+            if [ "$SCHEME" = rootless ]; then WANT=iphoneos-arm64; else WANT=iphoneos-arm64e; fi
+            if [ "$ARCH" != "$WANT" ]; then echo "::error::$SCHEME deb has Architecture $ARCH, expected $WANT"; exit 1; fi
+            # files must live under /var/jb (rootless) or the plain layout (roothide puts them in the random jbroot)
+            dpkg-deb -c "$DEB" | awk '{print $6}' > "$RUNNER_TEMP/files-$SCHEME.txt"
+            cat "$RUNNER_TEMP/files-$SCHEME.txt"
+            if [ "$SCHEME" = rootless ] && ! grep -Eq '^(\./)?var/jb/' "$RUNNER_TEMP/files-$SCHEME.txt"; then echo "::error::rootless deb has no /var/jb files"; exit 1; fi
+            if [ "$SCHEME" = roothide ] && grep -Eq '^(\./)?var/jb/' "$RUNNER_TEMP/files-$SCHEME.txt"; then echo "::error::roothide deb must not use /var/jb"; exit 1; fi
+            VER=$(dpkg-deb -f "$DEB" Version)
+            cp "$DEB" "out/Orbit_${VER}_${SCHEME}_${ARCH}.deb"
+            echo "::endgroup::"
+          done
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orbit-debs
+          path: out/*.deb
+
+      - name: Remove previous release (keep only the newest build)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete latest --cleanup-tag -y --repo "${{ github.repository }}" || true
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Orbit (latest build)
+          body: |
+            Orbit for iOS 16 and iOS 17 on Dopamine (replaces Orbit16 and Orbit17, keeps their settings).
+            Easiest: add the Sileo source https://stefanncm.github.io/orbit/ - Sileo picks the right build.
+            Or install the deb by hand with Sileo or Filza, then do a userspace reboot:
+            - normal Dopamine (rootless): the file ending in _rootless_iphoneos-arm64.deb
+            - Dopamine RootHide: the file ending in _roothide_iphoneos-arm64e.deb
+            If something doesn't work, send /var/mobile/Documents/Orbit-SpringBoard.txt
+          files: out/*.deb
+          make_latest: true
+
+  repo:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Orbit-debs
+          path: newdeb
+
+      - name: Get the current Sileo repo (gh-pages branch)
+        run: |
+          git fetch origin gh-pages --depth 1 && git worktree add site origin/gh-pages || { git worktree add --detach site && cd site && git checkout --orphan gh-pages && git rm -rf . -q || true; }
+
+      - name: Build the Sileo repo
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq dpkg-dev apt-utils xz-utils bzip2 zstd >/dev/null
+          VER=$(grep '^Version:' control | awk '{print $2}')
+          mkdir -p site/debs site/depictions
+          cp newdeb/*.deb site/debs/
+          # keep the 5 newest versions of each build (rootless and roothide)
+          for kind in rootless roothide; do
+            ls -1t site/debs/*_${kind}_*.deb 2>/dev/null | tail -n +6 | xargs -r rm -f
+          done
+          cp repo/CydiaIcon.png repo/icon.png repo/index.html site/
+          sed "s/@VERSION@/$VER/" repo/orbit.json > site/depictions/orbit.json
+          sed "s/@VERSION@/$VER/" repo/orbit.html > site/depictions/orbit.html
+          touch site/.nojekyll
+          cd site
+          dpkg-scanpackages -m debs /dev/null > Packages
+          gzip -9kf Packages; bzip2 -9kf Packages; xz -9kf Packages; zstd -19 -qf Packages -o Packages.zst
+          rm -f Release && apt-ftparchive -c ../repo/repo.conf release . > ../Release.tmp && mv ../Release.tmp Release
+          cat Release | head -12
+
+      - name: Publish
+        run: |
+          cd site
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -qm "Repo: Orbit $(grep '^Version:' ../control | awk '{print $2}')" || exit 0
+          git push -q origin HEAD:gh-pages

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Silences the shutter sound for photos and the start/stop sound for videos, in the Camera app and in apps that use the camera. After installing or updating Orbit, do a userspace reboot once (Dopamine: Reboot Userspace) so the camera service loads it.</string>
+			<key>label</key>
+			<string>Camera</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.orbit/prefs.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.stefanncm.orbit</string>
+			<key>key</key>
+			<string>disableCameraShutter</string>
+			<key>label</key>
+			<string>Disable Shutter Sound</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>Camera</string>
+</dict>
+</plist>
