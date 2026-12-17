@@ -105,6 +105,7 @@ jobs:
             ls -1t site/debs/*_${kind}_*.deb 2>/dev/null | tail -n +6 | xargs -r rm -f
           done
           cp repo/CydiaIcon.png repo/icon.png repo/index.html site/
+          cp repo/icon.png site/orbit-icon.png  # new name, so Sileo fetches the new icon instead of its cached one
           sed "s/@VERSION@/$VER/" repo/orbit.json > site/depictions/orbit.json
           sed "s/@VERSION@/$VER/" repo/orbit.html > site/depictions/orbit.html
           touch site/.nojekyll
