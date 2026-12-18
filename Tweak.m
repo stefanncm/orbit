@@ -2862,6 +2862,24 @@ static NSArray<NSString *> *OrbDefaultAudioPlayers(void) {
              @"com.skype.skype", @"us.zoom.videomeetings", @"com.microsoft.skype.teams"];
 }
 static NSString *gAudioBid;
+// Audio log: games are sandboxed, so each app writes its own in its tmp folder (Filza: the app's data container -> tmp/Orbit-Audio.txt)
+static void ALog(NSString *fmt, ...) {
+    va_list ap; va_start(ap, fmt);
+    NSString *line = [[NSString alloc] initWithFormat:fmt arguments:ap];
+    va_end(ap);
+    Log(@"%@", line);
+    static dispatch_queue_t q; static dispatch_once_t once;
+    dispatch_once(&once, ^{ q = dispatch_queue_create("orbit.audiolog", DISPATCH_QUEUE_SERIAL); });
+    NSString *stamp = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle];
+    dispatch_async(q, ^{
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"Orbit-Audio.txt"];
+        NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:path];
+        if (!h) { [NSData.data writeToFile:path atomically:NO]; h = [NSFileHandle fileHandleForWritingAtPath:path]; }
+        if (h.seekToEndOfFile > 200000) { [h truncateFileAtOffset:0]; }
+        [h writeData:[[NSString stringWithFormat:@"%@ %@\n", stamp, line] dataUsingEncoding:NSUTF8StringEncoding]];
+        [h closeFile];
+    });
+}
 static BOOL AudioIsPlayerApp(void) {
     id list = gPrefs[@"audioPlayers"];
     NSArray *players = [list isKindOfClass:NSArray.class] ? list : OrbDefaultAudioPlayers();
@@ -2873,18 +2891,18 @@ static BOOL AudioMuteMode(void) { id v = gPrefs[@"audioOthersMode"]; return Audi
 // Calls, voice chat and recording keep their normal behaviour.
 static void AudioAdjust(NSString * __strong *cat, NSString *mode, NSUInteger *opts) {
     if (!AudioActive() || !*cat) return;
-    if ([*cat isEqualToString:@"AVAudioSessionCategoryRecord"] || [*cat isEqualToString:@"AVAudioSessionCategoryPlayAndRecord"]) return;
-    if ([mode isEqualToString:@"AVAudioSessionModeVoiceChat"] || [mode isEqualToString:@"AVAudioSessionModeVideoChat"] || [mode isEqualToString:@"AVAudioSessionModeGameChat"]) return;
+    if ([*cat isEqualToString:@"AVAudioSessionCategoryRecord"]) return;
+    if ([mode isEqualToString:@"AVAudioSessionModeVoiceChat"] || [mode isEqualToString:@"AVAudioSessionModeVideoChat"]) return; // real calls
     NSString *before = *cat; NSUInteger beforeOpts = opts ? *opts : 0;
     if ([*cat isEqualToString:@"AVAudioSessionCategorySoloAmbient"]) *cat = @"AVAudioSessionCategoryAmbient";
-    else if (opts && ([*cat isEqualToString:@"AVAudioSessionCategoryPlayback"] || [*cat isEqualToString:@"AVAudioSessionCategoryMultiRoute"])) *opts |= 1; // MixWithOthers
-    if (![before isEqualToString:*cat] || (opts && beforeOpts != *opts)) Log(@"audio: %@ (opts %lu) -> %@ (opts %lu)", before, (unsigned long)beforeOpts, *cat, (unsigned long)(opts ? *opts : 0));
+    else if (opts && ([*cat isEqualToString:@"AVAudioSessionCategoryPlayback"] || [*cat isEqualToString:@"AVAudioSessionCategoryMultiRoute"] || [*cat isEqualToString:@"AVAudioSessionCategoryPlayAndRecord"])) *opts |= 1; // MixWithOthers
+    if (![before isEqualToString:*cat] || (opts && beforeOpts != *opts)) ALog(@"audio: %@ (opts %lu) -> %@ (opts %lu)", before, (unsigned long)beforeOpts, *cat, (unsigned long)(opts ? *opts : 0));
 }
 // setCategory:error: has no options, so Playback goes through the options variant
 static BOOL (*orig_asSetCat)(id, SEL, NSString *, NSError **);
 static BOOL (*orig_asSetCatOpts)(id, SEL, NSString *, NSUInteger, NSError **);
 static BOOL new_asSetCat(id self, SEL _cmd, NSString *cat, NSError **err) {
-    if (AudioActive() && ([cat isEqualToString:@"AVAudioSessionCategoryPlayback"] || [cat isEqualToString:@"AVAudioSessionCategoryMultiRoute"]) && orig_asSetCatOpts) {
+    if (AudioActive() && ([cat isEqualToString:@"AVAudioSessionCategoryPlayback"] || [cat isEqualToString:@"AVAudioSessionCategoryMultiRoute"] || [cat isEqualToString:@"AVAudioSessionCategoryPlayAndRecord"]) && orig_asSetCatOpts) {
         NSUInteger o = 0; AudioAdjust(&cat, nil, &o);
         return orig_asSetCatOpts(self, @selector(setCategory:withOptions:error:), cat, o, err);
     }
@@ -2976,10 +2994,49 @@ static void AudioTick(void) {
         if ([session respondsToSelector:@selector(secondaryAudioShouldBeSilencedHint)])
             want = ((BOOL (*)(id, SEL))objc_msgSend)(session, @selector(secondaryAudioShouldBeSilencedHint));
     }
-    if (want != gAudioMuteNow) Log(@"audio: %@ this app while other audio plays", want ? @"muting" : @"unmuting");
+    if (want != gAudioMuteNow) ALog(@"audio: %@ this app while other audio plays", want ? @"muting" : @"unmuting");
     gAudioMuteNow = want;
     AudioApplyMute();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ AudioTick(); });
+}
+
+// Safety net: right before the app's audio starts, make sure the session can't stop other audio,
+// whatever set its category (an SDK, the old C API, something set before Orbit loaded).
+static void AudioFixSession(id s, NSString *why) {
+    if (!AudioActive() || !s || !orig_asSetCatMode) return;
+    NSString *cat = [s valueForKey:@"category"], *mode = [s valueForKey:@"mode"];
+    NSUInteger o = [[s valueForKey:@"categoryOptions"] unsignedIntegerValue], o2 = o;
+    NSString *cat2 = cat;
+    AudioAdjust(&cat2, mode, &o2);
+    if ([cat2 isEqualToString:cat] && o2 == o) return;
+    ALog(@"audio: %@ fixed the session (%@ %@ opts %lu)", why, cat, mode, (unsigned long)o);
+    orig_asSetCatMode(s, @selector(setCategory:mode:options:error:), cat2, mode ?: @"AVAudioSessionModeDefault", o2, NULL);
+}
+static BOOL (*orig_asSetActiveOpts)(id, SEL, BOOL, NSUInteger, NSError **);
+static BOOL new_asSetActiveOpts(id self, SEL _cmd, BOOL active, NSUInteger o, NSError **err) {
+    if (active) AudioFixSession(self, @"activation");
+    return orig_asSetActiveOpts(self, _cmd, active, o, err);
+}
+static BOOL (*orig_asSetActive)(id, SEL, BOOL, NSError **);
+static BOOL new_asSetActive(id self, SEL _cmd, BOOL active, NSError **err) {
+    if (active) AudioFixSession(self, @"activation");
+    return orig_asSetActive(self, _cmd, active, err);
+}
+// Old C audio session API (still used by some game engines): 'acat' = category, 'cmix' = mix with others
+static OSStatus (*orig_ASSetProperty)(UInt32, UInt32, const void *);
+static OSStatus new_ASSetProperty(UInt32 pid, UInt32 size, const void *data) {
+    if (AudioActive() && data && size == sizeof(UInt32)) {
+        UInt32 v = *(const UInt32 *)data;
+        if (pid == 0x61636174u && v == 0x736f6c6fu) { UInt32 amb = 0x616d6269u; ALog(@"audio: C API SoloAmbient -> Ambient"); return orig_ASSetProperty(pid, size, &amb); }
+        if (pid == 0x61636174u && (v == 0x6d656469u || v == 0x706c6172u)) {
+            OSStatus r = orig_ASSetProperty(pid, size, data);
+            UInt32 one = 1; orig_ASSetProperty(0x636d6978u, sizeof(one), &one);
+            ALog(@"audio: C API category %c%c%c%c -> mix with others", (char)(v >> 24), (char)(v >> 16), (char)(v >> 8), (char)v);
+            return r;
+        }
+        if (pid == 0x636d6978u && v == 0) { UInt32 one = 1; return orig_ASSetProperty(pid, size, &one); }
+    }
+    return orig_ASSetProperty(pid, size, data);
 }
 
 static void TryHookAudio(void) {
@@ -2990,6 +3047,8 @@ static void TryHookAudio(void) {
         Hook("AVAudioSession", @selector(setCategory:error:), (IMP)new_asSetCat, (IMP *)&orig_asSetCat);
         Hook("AVAudioSession", @selector(setCategory:mode:options:error:), (IMP)new_asSetCatMode, (IMP *)&orig_asSetCatMode);
         Hook("AVAudioSession", @selector(setCategory:mode:routeSharingPolicy:options:error:), (IMP)new_asSetCatPolicy, (IMP *)&orig_asSetCatPolicy);
+        Hook("AVAudioSession", @selector(setActive:withOptions:error:), (IMP)new_asSetActiveOpts, (IMP *)&orig_asSetActiveOpts);
+        Hook("AVAudioSession", @selector(setActive:error:), (IMP)new_asSetActive, (IMP *)&orig_asSetActive);
         // apps that never pick a category get SoloAmbient, which stops the music: start them as Ambient
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!AudioActive()) return;
@@ -3022,6 +3081,9 @@ static void InitAudio(NSString *bid) {
     if (!AudioActive()) return;
     Log(@"audio: keeping other apps' music playing in %@", bid);
     MSHookFunction((void *)AudioUnitSetProperty, (void *)new_AUSetProperty, (void **)&orig_AUSetProperty);
+    void *asp = dlsym(RTLD_DEFAULT, "AudioSessionSetProperty");
+    if (asp) MSHookFunction(asp, (void *)new_ASSetProperty, (void **)&orig_ASSetProperty);
+    ALog(@"audio: Orbit %@ active in %@ (mode %@)", @ORBIT_VERSION, bid, AudioMuteMode() ? @"Mute" : @"Mix");
     TryHookAudio();
     _dyld_register_func_for_add_image(AudioImageAdded);
     dispatch_async(dispatch_get_main_queue(), ^{ AudioTick(); });
