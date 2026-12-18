@@ -88,7 +88,8 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Pull down from the top-right of the screen to open Control Center, like on iPhones without a Home button. Pulling down from the rest of the top edge still opens Notification Center.</string>
+			<string>Top-Right Opens Control Center: pull down from the top-right of the screen for Control Center; pulling down anywhere else on the top edge still opens Notification Center.
+Swipe Up Goes Home: swiping up from the bottom edge does what the Home button does (go home, unlock with Touch ID) instead of opening Control Center. Turn on Top-Right Opens Control Center too, so Control Center is still easy to reach.</string>
 			<key>label</key>
 			<string>Screen Gestures</string>
 			<key>orbHomeButtonOnly</key>
@@ -107,6 +108,22 @@
 			<string>topRightCC</string>
 			<key>label</key>
 			<string>Top-Right Opens Control Center</string>
+			<key>orbHomeButtonOnly</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.orbit/prefs.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.stefanncm.orbit</string>
+			<key>key</key>
+			<string>bottomSwipeHome</string>
+			<key>label</key>
+			<string>Swipe Up Goes Home</string>
 			<key>orbHomeButtonOnly</key>
 			<true/>
 		</dict>

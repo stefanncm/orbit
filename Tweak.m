@@ -1276,10 +1276,37 @@ static BOOL new_csGestureShouldBegin(id self, SEL _cmd, UIGestureRecognizer *gr)
     }
     return orig_csGestureShouldBegin(self, _cmd, gr);
 }
+// Swipe up from the bottom edge = Home button (instead of opening Control Center), Home-button iPhones only.
+static void PressHome(void) {
+    id sb = UIApplication.sharedApplication;
+    SEL sim = NSSelectorFromString(@"_simulateHomeButtonPress");
+    if ([sb respondsToSelector:sim]) { ((void (*)(id, SEL))objc_msgSend)(sb, sim); return; }
+    Class uc = objc_getClass("SBUIController");
+    id ui = [uc respondsToSelector:@selector(sharedInstance)] ? ((id (*)(id, SEL))objc_msgSend)(uc, @selector(sharedInstance)) : nil;
+    for (NSString *n in @[@"handleHomeButtonSinglePressUp", @"clickedMenuButton"]) {
+        SEL s = NSSelectorFromString(n);
+        if ([ui respondsToSelector:s]) { ((void (*)(id, SEL))objc_msgSend)(ui, s); return; }
+    }
+}
+static BOOL BottomSwipe(UIGestureRecognizer *gr) {
+    if (!B(@"bottomSwipeHome") || !HasHomeButton()) return NO;
+    return [gr isKindOfClass:UIScreenEdgePanGestureRecognizer.class] && (((UIScreenEdgePanGestureRecognizer *)gr).edges & UIRectEdgeBottom);
+}
+static BOOL (*orig_ccGestureShouldBegin)(id, SEL, UIGestureRecognizer *);
+static BOOL new_ccGestureShouldBegin(id self, SEL _cmd, UIGestureRecognizer *gr) {
+    if (BottomSwipe(gr)) {
+        dispatch_async(dispatch_get_main_queue(), ^{ PressHome(); });
+        return NO;   // no Control Center for this swipe
+    }
+    return orig_ccGestureShouldBegin(self, _cmd, gr);
+}
 static void InitScreenGestures(void) {
     if (!HasHomeButton()) return;
     if (!Hook("SBCoverSheetSystemGesturesDelegate", @selector(gestureRecognizerShouldBegin:), (IMP)new_csGestureShouldBegin, (IMP *)&orig_csGestureShouldBegin))
         Hook("SBCoverSheetPresentationManager", @selector(gestureRecognizerShouldBegin:), (IMP)new_csGestureShouldBegin, (IMP *)&orig_csGestureShouldBegin);
+    // bottom edge: the Control Center pull on Home-button iPhones
+    if (!Hook("SBControlCenterController", @selector(gestureRecognizerShouldBegin:), (IMP)new_ccGestureShouldBegin, (IMP *)&orig_ccGestureShouldBegin))
+        Hook("SBControlCenterSystemAgent", @selector(gestureRecognizerShouldBegin:), (IMP)new_ccGestureShouldBegin, (IMP *)&orig_ccGestureShouldBegin);
 }
 
 // --- Screenshot sound ---
