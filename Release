@@ -1,33 +1,33 @@
 Architectures: iphoneos-arm64 iphoneos-arm64e
 Codename: ios
 Components: main
-Date: Fri, 18 Dec 2026 11:55:57 +0000
+Date: Fri, 18 Dec 2026 13:32:43 +0000
 Description: Orbit - free all-in-one tweak for iOS 15, 16 and 17 (Dopamine & RootHide)
 Label: Orbit
 Origin: Orbit
 Suite: stable
 Version: 1.0
 MD5Sum:
- 38fa946f95a36bc31eeb83af9f5f6df7            11830 Packages
- adb82286ff7f0a867aa1c5e0c8d99bf8             1996 Packages.bz2
- 1b1aed84b5b7ceff22833a54031e155a             1675 Packages.gz
- 1a4a935be3df244eb573fc360f5abf53             1600 Packages.xz
- c4219fabf7cfcc26a96c77261a14e82d             1546 Packages.zst
+ 499de88fde03ca3cf638f740b5438c35            11830 Packages
+ 76a6f52e3a5bef60acbe4ceec14d4003             1988 Packages.bz2
+ 80084984de1dbfaaa281ecf593be049a             1690 Packages.gz
+ 3089b09492768a702fbb77c162132a76             1604 Packages.xz
+ 3608801ab873c8a67311de0a8600f31e             1557 Packages.zst
 SHA1:
- 1ecede6d4321b60cddce49279832d6c1245decba            11830 Packages
- 5ceac2fb028f2ef46548ce65bfa0fa98d1804f92             1996 Packages.bz2
- 7d167d4dd5aeba0a82ac274bea8ceb39ce53369f             1675 Packages.gz
- bad1681638b8174fd52b027e4b99eb8bbb355742             1600 Packages.xz
- ff94a8424c2aafe6468056155126b8ffa317d3d4             1546 Packages.zst
+ b2f7c069fd415f4f88f0dca9d6c690a3b823e402            11830 Packages
+ fe767d8f03b71f7d4cbfdd7f6bc53692d8233b15             1988 Packages.bz2
+ 2056a1e20e2860a6b3a610cdbb0bcc856191f7b1             1690 Packages.gz
+ 9f12d4a0c52bed76c1d839fbb266d63897f95f9f             1604 Packages.xz
+ 76c567a694506fc63427e79f1c18f46ae4300c1c             1557 Packages.zst
 SHA256:
- 8b789286150b23ad0d690df72eab7e41eb01b7d46ca1fefa598e8e2a8623399f            11830 Packages
- 8ed5895fcaeabe9f4490219a732e52b6ea7bef4e3d7876a475ba9b666605bf73             1996 Packages.bz2
- 422f3a184c5e5cd2b0cfa1d16799ceb96936434c2f0ffa6cd2b03fa7ce8b776c             1675 Packages.gz
- a9c852104b0d7578ea61bfe007c67b297a741f4d4b6aa431c9535fa11944fa02             1600 Packages.xz
- 81ac9deeb7b6405ca2f697dd2a37d0aa3967a73559846f64d5344e63ee712001             1546 Packages.zst
+ 74f64fa134385274bcb5f0056b81edfafc1cd019a53d946232860ec6118a022f            11830 Packages
+ c4b96c9da4c83659d2e2213e2745b655f2cce2674e7fbd0c596551f1ed8468f5             1988 Packages.bz2
+ a1936ee095562fbaa1652479bce6243a7ec16f07f440db68501274d605ad634b             1690 Packages.gz
+ 57d95afbc9394331e17df18a0be30a6303b958eef6fff5e8859fc086df6154e2             1604 Packages.xz
+ 8a6f6acad80b237937b553ccb783f455ad10faf16d3a00976bb4435b392ed83a             1557 Packages.zst
 SHA512:
- f80f5ebf5d707b93ef1f9d1a4b44bf0564b2d4c2fbab5799e4a6b01a6c83252a249772e5dfd9cc6375baec97bcfe6110faf147d84ec695368299780ef3cb0fe9            11830 Packages
- cc64c0ccfc3a3af5df1fdb06391e1a1677d2d29a0c8676bcf727e99d546813f005f93ed0db2c2461c4279090d77e2b6a56a566c5add66406b6bd8cd927981ef3             1996 Packages.bz2
- 07f3adc73a7a98e089c7a8fd453367ae79490f2f5493c71f22c05a66b69a53c6cfb734f78780b7d30da7897a5e690a2f8b0b4a513f22b5ef5a76f33f46676b32             1675 Packages.gz
- 90dcf6e0d883327fcf8cf69dd610c64c43347e5abe1d96def91b7f064a773e13e653c7da5167feed32ac78bf935cf0e7e5b856c11c993a3f3fa9f056e0cae2bd             1600 Packages.xz
- d5da38fa6026000cd1d2daa91af9a128ba50a28a94c7c16f92527900c2af94da9fa38e2a7589244004978c864600574897b7925f629309c612d6fa6f486abc09             1546 Packages.zst
+ 7ebc4e552689282ba3a9c82ba5c1d199c52fb8a2bbe7821b2d6b32da01a9a84ad94ad06ed06fa6666f81a25f53702ced6cdac9391d217cb66ac573194dda6202            11830 Packages
+ 8932a23e1c53670fb97ec2a3507874f4abdd279f6569ca58d4a9628d1d236454727aadffab846bc804fed3a21f9d922f0ef6eaa6e90d171ceb9e9a7c2e8fecad             1988 Packages.bz2
+ 7ba0a31682109c97a4de9978caeffa46e256fe291cfdaeb61c5ae4eabf188e2912c4063671003780607855150df0f2dce2af833dd14e461364bedd21f5c82293             1690 Packages.gz
+ 8a5c9277194ffbd9b0970b87bfbb22a67a713817276db561b7d65734f7fbd59fa48b19f04fe72b907f594b90397a3c338a1097be922bdc7014b8ba56f7762da1             1604 Packages.xz
+ c568a42c7b9ba637b6dc024578ce03d3362c699122b571a47e6062efd0d063c3697b15f4a13b95e3ea7055870ade95bc1c841ced6906b7cc78bdf20dd7290de8             1557 Packages.zst
