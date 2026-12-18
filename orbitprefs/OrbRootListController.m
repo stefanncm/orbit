@@ -167,6 +167,15 @@ static NSArray *OrbFilterForDevice(NSArray *specs) {
         }
         specs = kept;
     }
+    if (!home || pad) {   // Home-button-only options (e.g. screen gestures) go on Face ID iPhones and iPads
+        NSMutableArray *kept = [NSMutableArray array];
+        SEL pk = NSSelectorFromString(@"propertyForKey:");
+        for (id sp in specs) {
+            id only = [sp respondsToSelector:pk] ? ((id (*)(id, SEL, id))objc_msgSend)(sp, pk, @"orbHomeButtonOnly") : nil;
+            if (!([only respondsToSelector:@selector(boolValue)] && [only boolValue])) [kept addObject:sp];
+        }
+        specs = kept;
+    }
     if (!home && !pad) return specs;
     SEL prop = NSSelectorFromString(@"propertyForKey:");
     NSMutableArray *out = [NSMutableArray array];
