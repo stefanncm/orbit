@@ -1,6 +1,6 @@
 Package: com.stefanncm.orbit
 Name: Orbit
-Version: 2.5.2
+Version: 2.5.3
 Architecture: iphoneos-arm64e
 Description: All-in-one tweak for iOS 15, 16 and 17 (Dopamine rootless and RootHide): Lock Screen, Phone, SpringBoard, App Switcher, Control Center, WhatsApp, Settings grouping and more, with backup and restore. Replaces Orbit16 and Orbit17 and keeps their settings.
 Maintainer: stefanncm

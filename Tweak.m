@@ -2935,7 +2935,11 @@ static NSArray<NSString *> *OrbDefaultAudioPlayers(void) {
 }
 static NSString *gAudioBid;
 // Audio log: games are sandboxed, so each app writes its own in its tmp folder (Filza: the app's data container -> tmp/Orbit-Audio.txt)
+// Orbit -> Audio -> Debug Logging: off by default (no log files written)
+static BOOL AudioDebug(void) { return B(@"audioDebug"); }
+#define ADLog(...) do { if (AudioDebug()) { Log(__VA_ARGS__); WriteReport(); } } while (0)
 static void ALog(NSString *fmt, ...) {
+    if (!AudioDebug()) return;
     va_list ap; va_start(ap, fmt);
     NSString *line = [[NSString alloc] initWithFormat:fmt arguments:ap];
     va_end(ap);
@@ -3146,7 +3150,8 @@ static void new_wkDidMoveToWindow(UIView *self, SEL _cmd) {
     }
     AudioMuteWebView(self);
 }
-// Twice a second while the app is open: is another app (the music) playing?
+// Once a second while the app is on screen: is another app (the music) playing?
+static BOOL gAudioTicking;
 static void AudioTick(void) {
     float g = 1.0f;
     float pct = AudioOthersVolume();
@@ -3157,7 +3162,6 @@ static void AudioTick(void) {
         if ([session respondsToSelector:@selector(secondaryAudioShouldBeSilencedHint)] && ((BOOL (*)(id, SEL))objc_msgSend)(session, @selector(secondaryAudioShouldBeSilencedHint)))
             other = YES;
     }
-    if (AudioActive() && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground) AudioFixSession(AudioSharedSession(), @"check");
     if (other && pct < 99.5f) g = pct / 100.0f;
     if (other != gAudioOtherPlaying) {
         gAudioOtherPlaying = other;
@@ -3169,8 +3173,11 @@ static void AudioTick(void) {
         gAudioGain = g;
         for (id p in gAudioPlayers.allObjects) AudioSetScaled(p);
     }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ AudioTick(); });
+    // once a second, only while the app is on screen; starts again when it comes back (AudioStartTicking)
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) { gAudioTicking = NO; return; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ AudioTick(); });
 }
+static void AudioStartTicking(void) { if (gAudioTicking) return; gAudioTicking = YES; AudioTick(); }
 
 // Safety net: right before the app's audio starts, make sure the session can't stop other audio,
 // whatever set its category (an SDK, the old C API, something set before Orbit loaded).
@@ -3265,7 +3272,8 @@ static void InitAudio(NSString *bid) {
     ALog(@"audio: Orbit %@ active in %@ (others at %d%% while music plays)", @ORBIT_VERSION, bid, (int)lroundf(AudioOthersVolume()));
     TryHookAudio();
     _dyld_register_func_for_add_image(AudioImageAdded);
-    dispatch_async(dispatch_get_main_queue(), ^{ AudioTick(); });
+    dispatch_async(dispatch_get_main_queue(), ^{ AudioStartTicking(); });
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { AudioStartTicking(); }];
 }
 
 // SpringBoard: no notification sounds while music or a video is playing (banners and vibration stay)
@@ -3280,6 +3288,7 @@ static BOOL new_ncPlaySound(id self, SEL _cmd, id request, id dest) {
 }
 static NSString *gAudioFront;
 static uint64_t gAudioFrontState;
+static void AudioFrontChanged(void);
 static void AudioPublishFront(id display) {
     static int token = -1; static uint64_t last = 99;
     if (token < 0 && notify_register_check(ORB_WEBMIX_NOTIFY, &token) != NOTIFY_STATUS_OK) { token = -1; return; }
@@ -3293,7 +3302,8 @@ static void AudioPublishFront(id display) {
     }
     notify_set_state(token, v);
     gAudioFront = front; gAudioFrontState = v;
-    if (v != last) { last = v; Log(@"audio: on screen %@ -> web audio %@", front ?: @"(home)", v == 2 ? @"mixed" : @"normal"); notify_post(ORB_WEBMIX_NOTIFY); WriteReport(); }
+    if (v != last) { last = v; ADLog(@"audio: on screen %@ -> web audio %@", front ?: @"(home)", v == 2 ? @"mixed" : @"normal"); notify_post(ORB_WEBMIX_NOTIFY); }
+    AudioFrontChanged();
 }
 // --- Resume the music after an ad stopped it (Orbit -> Audio -> Resume Music After Ads) ---
 // Fallback for ads Orbit can't make share the audio. When the music stops while a game is on screen and
@@ -3317,7 +3327,7 @@ static void AudioListenAds(void) {
 static void AudioResumeWatch(CFAbsoluteTime stoppedAt, NSString *player, BOOL adSeen) {
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     if (!B(@"audioProtect") || !ResumeOn()) return;
-    if (gUserPausedAt >= stoppedAt - 2) { Log(@"audio: not resuming %@ (paused by you)", player); WriteReport(); return; }
+    if (gUserPausedAt >= stoppedAt - 2) { ADLog(@"audio: not resuming %@ (paused by you)", player); return; }
     if ([gAudioFront isEqualToString:player]) return;                 // you opened the player itself
     Class mc = objc_getClass("SBMediaController");
     id m = mc ? ((id (*)(id, SEL))objc_msgSend)(mc, @selector(sharedInstance)) : nil;
@@ -3326,38 +3336,54 @@ static void AudioResumeWatch(CFAbsoluteTime stoppedAt, NSString *player, BOOL ad
     if (ad) adSeen = YES;
     BOOL webAd = gAdShownAt >= stoppedAt - 15;                          // an ad page came up around the stop
     BOOL webAdGone = webAd && gAdHiddenAt > stoppedAt && gAdHiddenAt >= gAdShownAt && now - gAdHiddenAt >= 1;
-    if (!adSeen && !webAd && now - stoppedAt > 3) { Log(@"audio: %@ stopped, no ad seen -> not resuming", player); WriteReport(); return; }
-    if (now - stoppedAt > 180) { Log(@"audio: gave up resuming %@", player); WriteReport(); return; }
+    if (!adSeen && !webAd && now - stoppedAt > 3) { ADLog(@"audio: %@ stopped, no ad seen -> not resuming", player); return; }
+    if (now - stoppedAt > 180) { ADLog(@"audio: gave up resuming %@", player); return; }
     if ((adSeen && !ad) || webAdGone) {
         Boolean (*send)(uint32_t, CFDictionaryRef) = (Boolean (*)(uint32_t, CFDictionaryRef))dlsym(RTLD_DEFAULT, "MRMediaRemoteSendCommand");
         if (send) send(0, NULL);   // play
         NSString *t = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle];
-        Log(@"audio %@: ad finished -> resumed %@", t, player); WriteReport();
+        ADLog(@"audio %@: ad finished -> resumed %@", t, player);
         return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ AudioResumeWatch(stoppedAt, player, adSeen); });
 }
 
-// Diagnostics: note when the music stops and which app was on screen at that moment (written to Orbit-SpringBoard.txt)
-static void AudioWatchMedia(void) {
+// Watching the music: iOS tells SpringBoard when it starts/stops (MediaRemote notification). On top of that,
+// only while a game is on screen, a light check every second (in case a notification is late).
+// silent = just remember the current state (used when the app on screen changes).
+static void AudioCheckMedia(BOOL silent) {
     static int was = -1; static NSString *player;
-    if (B(@"audioProtect")) {
-        Class mc = objc_getClass("SBMediaController");
-        id m = mc ? ((id (*)(id, SEL))objc_msgSend)(mc, @selector(sharedInstance)) : nil;
-        int now = [m respondsToSelector:@selector(isPlaying)] ? (int)((BOOL (*)(id, SEL))objc_msgSend)(m, @selector(isPlaying)) : -1;
-        if (now == 1) { id app = [m respondsToSelector:@selector(nowPlayingApplication)] ? [m valueForKey:@"nowPlayingApplication"] : nil; player = [app respondsToSelector:@selector(bundleIdentifier)] ? [app bundleIdentifier] : player; }
-        if (was != -1 && now != was) {
-            NSString *t = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle];
-            Log(@"audio %@: %@ %@ while %@ on screen (web audio %@)", t, player ?: @"music", now ? @"started" : @"STOPPED", gAudioFront ?: @"(home)", gAudioFrontState == 2 ? @"mixed" : @"normal");
-            WriteReport();
-            if (now == 0 && gAudioFrontState == 2 && player && ResumeOn()) {
-                CFAbsoluteTime at = CFAbsoluteTimeGetCurrent(); NSString *p = player;
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ AudioResumeWatch(at, p, NO); });
-            }
+    if (!B(@"audioProtect")) { was = -1; return; }
+    Class mc = objc_getClass("SBMediaController");
+    id m = mc ? ((id (*)(id, SEL))objc_msgSend)(mc, @selector(sharedInstance)) : nil;
+    int now = [m respondsToSelector:@selector(isPlaying)] ? (int)((BOOL (*)(id, SEL))objc_msgSend)(m, @selector(isPlaying)) : -1;
+    if (now == 1) { id app = [m respondsToSelector:@selector(nowPlayingApplication)] ? [m valueForKey:@"nowPlayingApplication"] : nil; player = [app respondsToSelector:@selector(bundleIdentifier)] ? [app bundleIdentifier] : player; }
+    if (!silent && was != -1 && now != was) {
+        NSString *t = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle];
+        ADLog(@"audio %@: %@ %@ while %@ on screen (web audio %@)", t, player ?: @"music", now ? @"started" : @"STOPPED", gAudioFront ?: @"(home)", gAudioFrontState == 2 ? @"mixed" : @"normal");
+        if (now == 0 && gAudioFrontState == 2 && player && ResumeOn()) {
+            CFAbsoluteTime at = CFAbsoluteTimeGetCurrent(); NSString *p = player;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ AudioResumeWatch(at, p, NO); });
         }
-        was = now;
-    } else was = -1;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ AudioWatchMedia(); });
+    }
+    was = now;
+}
+static BOOL gAudioPolling;
+static void AudioPoll(void) {
+    if (gAudioFrontState != 2 || !B(@"audioProtect")) { gAudioPolling = NO; return; }
+    AudioCheckMedia(NO);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ AudioPoll(); });
+}
+static void AudioFrontChanged(void) {
+    AudioCheckMedia(YES);
+    if (gAudioFrontState == 2 && !gAudioPolling) { gAudioPolling = YES; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ AudioPoll(); }); }
+}
+static void AudioListenMedia(void) {
+    void (*reg)(dispatch_queue_t) = (void (*)(dispatch_queue_t))dlsym(RTLD_DEFAULT, "MRMediaRemoteRegisterForNowPlayingNotifications");
+    if (reg) reg(dispatch_get_main_queue());
+    for (NSString *n in @[@"kMRMediaRemoteNowPlayingApplicationIsPlayingDidChangeNotification", @"kMRMediaRemoteNowPlayingApplicationDidChangeNotification"])
+        [NSNotificationCenter.defaultCenter addObserverForName:n object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) { AudioCheckMedia(NO); }];
+    AudioCheckMedia(YES);
 }
 static void InitAudioWebKit(NSString *bid) {
     gAudioWebKit = YES;
@@ -3373,17 +3399,16 @@ static void AudioListenExt(void) {
             int t;
             NSString *msg = [NSString stringWithFormat:@"audio %@: %@", k, what[e]];
             notify_register_dispatch([NSString stringWithFormat:@"com.stefanncm.orbit.ext.%@.%d", k, e].UTF8String, &t, dispatch_get_main_queue(), ^(int tok) {
-                if (!B(@"audioProtect")) return;
+                if (!B(@"audioProtect") || !AudioDebug()) return;
                 NSString *time = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle];
-                Log(@"%@ %@ (on screen %@)", time, msg, gAudioFront ?: @"(home)");
-                WriteReport();
+                ADLog(@"%@ %@ (on screen %@)", time, msg, gAudioFront ?: @"(home)");
             });
         }
 }
 static void InitAudioSpringBoard(void) {
     AudioListenExt();
     AudioListenAds();
-    dispatch_async(dispatch_get_main_queue(), ^{ AudioWatchMedia(); });
+    dispatch_async(dispatch_get_main_queue(), ^{ AudioListenMedia(); });
     Hook("SBNCSoundController", @selector(playSoundForNotificationRequest:presentingDestination:), (IMP)new_ncPlaySound, (IMP *)&orig_ncPlaySound);
 }
 
