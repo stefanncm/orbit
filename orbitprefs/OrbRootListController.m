@@ -158,6 +158,15 @@ static BOOL OrbHasHomeButton(void) {
 static NSArray *OrbFilterForDevice(NSArray *specs) {
     BOOL home = OrbHasHomeButton();
     BOOL pad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
+    if (!pad) {   // iPad-only options go on iPhone
+        NSMutableArray *kept = [NSMutableArray array];
+        SEL pk = NSSelectorFromString(@"propertyForKey:");
+        for (id sp in specs) {
+            id only = [sp respondsToSelector:pk] ? ((id (*)(id, SEL, id))objc_msgSend)(sp, pk, @"orbIPadOnly") : nil;
+            if (!([only respondsToSelector:@selector(boolValue)] && [only boolValue])) [kept addObject:sp];
+        }
+        specs = kept;
+    }
     if (!home && !pad) return specs;
     SEL prop = NSSelectorFromString(@"propertyForKey:");
     NSMutableArray *out = [NSMutableArray array];

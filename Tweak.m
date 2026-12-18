@@ -1026,8 +1026,12 @@ static void CloseOpenFolder(void) {
 }
 
 static void (*orig_frontDisplayDidChange)(id, SEL, id);
+static BOOL gAppOnScreen;               // an app (not the Home Screen) is on screen
+static void FloatingDockRefresh(void);
 static void new_frontDisplayDidChange(id self, SEL _cmd, id display) {
     orig_frontDisplayDidChange(self, _cmd, display);
+    gAppOnScreen = display && [NSStringFromClass([display class]) containsString:@"Application"];
+    FloatingDockRefresh();
     if (B(@"autoCloseFolders") && display && [NSStringFromClass([display class]) containsString:@"Application"])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ CloseOpenFolder(); });
 }
@@ -1202,13 +1206,31 @@ static void FloatingDockStyle(UIView *v, NSInteger style, int depth) {
     }
 }
 static void (*orig_FloatingDock_layout)(UIView *, SEL);
+// iPad: "No Dock Inside Apps" - the floating dock that slides up inside apps stays hidden;
+// the Home Screen dock is unchanged.
+static __weak UIView *gFloatingDock;
+static BOOL FloatingDockHiddenNow(void) {
+    return [gPrefs[@"dockStyle"] integerValue] == 4 || (B(@"noDockInApps") && gAppOnScreen);
+}
+static void (*orig_FloatingDock_setAlpha)(UIView *, SEL, CGFloat);
+static void new_FloatingDock_setAlpha(UIView *self, SEL _cmd, CGFloat a) {
+    orig_FloatingDock_setAlpha(self, _cmd, FloatingDockHiddenNow() ? 0 : a);
+}
 static void new_FloatingDock_layout(UIView *self, SEL _cmd) {
     orig_FloatingDock_layout(self, _cmd);
+    gFloatingDock = self;
     NSInteger style = [gPrefs[@"dockStyle"] integerValue];
-    if (style == 4) { Hide(self); if (self.userInteractionEnabled) self.userInteractionEnabled = NO; return; }
+    if (FloatingDockHiddenNow()) { Hide(self); if (self.userInteractionEnabled) self.userInteractionEnabled = NO; return; }
     if (!self.userInteractionEnabled) self.userInteractionEnabled = YES;
     if (self.alpha == 0) self.alpha = 1;
     FloatingDockStyle(self, style, 0);
+}
+static void FloatingDockRefresh(void) {
+    UIView *d = gFloatingDock;
+    if (!d) return;
+    if (FloatingDockHiddenNow()) { Hide(d); d.userInteractionEnabled = NO; }
+    else { if (d.alpha == 0) d.alpha = 1; d.userInteractionEnabled = YES; }
+    [d setNeedsLayout];
 }
 static void (*orig_FloatingPlatter_layout)(UIView *, SEL);
 static void new_FloatingPlatter_layout(UIView *self, SEL _cmd) {
@@ -1495,6 +1517,7 @@ static void InitSpringBoardSection(void) {
     Hook("SBDockView", @selector(setBackgroundAlpha:), (IMP)new_Dock_setBackgroundAlpha, (IMP *)&orig_Dock_setBackgroundAlpha);
     if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {   // iPad floating dock
         Hook("SBFloatingDockView", @selector(layoutSubviews), (IMP)new_FloatingDock_layout, (IMP *)&orig_FloatingDock_layout);
+        Hook("SBFloatingDockView", @selector(setAlpha:), (IMP)new_FloatingDock_setAlpha, (IMP *)&orig_FloatingDock_setAlpha);
         Hook("SBFloatingDockPlatterView", @selector(layoutSubviews), (IMP)new_FloatingPlatter_layout, (IMP *)&orig_FloatingPlatter_layout);
     }
     Hook("CSHomeAffordanceView", @selector(layoutSubviews), (IMP)new_Affordance_layout, (IMP *)&orig_Affordance_layout);
@@ -2918,6 +2941,7 @@ static void RespringRequested(CFNotificationCenterRef c, void *o, CFStringRef n,
 static void PrefsChanged(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef u) {
     if (!gIsSpringBoard) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ LoadPrefs(); }); return; }
     LoadPrefs();
+    FloatingDockRefresh();
     if (gIsSpringBoard) WriteCrashCount(0); // changing any Lynx setting re-arms the tweak after a crash-disable
 }
 
