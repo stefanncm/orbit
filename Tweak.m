@@ -3010,14 +3010,18 @@ static void OrbScale(OrbRenderWrap *w, AudioBufferList *io, float g, AudioUnitRe
         w->fmtAge = 500;
     }
     UInt32 bits = w->fmt.mBitsPerChannel, fl = w->fmt.mFormatFlags;
+    // Only formats we're sure about: 32-bit float or 16-bit signed integer PCM, native byte order.
+    // Anything else is left untouched (scaling a misread format turns music into noise).
+    BOOL pcm = w->fmt.mFormatID == kAudioFormatLinearPCM && !(fl & kAudioFormatFlagIsBigEndian);
+    BOOL isFloat = pcm && (fl & kAudioFormatFlagIsFloat) && bits == 32;
+    BOOL isS16 = pcm && !(fl & kAudioFormatFlagIsFloat) && (fl & kAudioFormatFlagIsSignedInteger) && bits == 16;
+    if (!isFloat && !isS16 && g > 0.0001f) return;
     for (UInt32 i = 0; i < io->mNumberBuffers; i++) {
         void *d = io->mBuffers[i].mData; UInt32 n = io->mBuffers[i].mDataByteSize;
         if (!d) continue;
         if (g <= 0.0001f) { memset(d, 0, n); continue; }
-        if ((fl & kAudioFormatFlagIsFloat) && bits == 32) { float *f = d; for (UInt32 k = 0; k < n / 4; k++) f[k] *= g; }
-        else if (bits == 16) { SInt16 *x = d; for (UInt32 k = 0; k < n / 2; k++) x[k] = (SInt16)(x[k] * g); }
-        else if (bits == 32) { SInt32 *x = d; for (UInt32 k = 0; k < n / 4; k++) x[k] = (SInt32)((double)x[k] * g); }
-        // unknown format: leave it as it is rather than make noise
+        if (isFloat) { float *f = d; for (UInt32 k = 0; k < n / 4; k++) f[k] *= g; }
+        else { SInt16 *x = d; for (UInt32 k = 0; k < n / 2; k++) x[k] = (SInt16)(x[k] * g); }
     }
     if (g <= 0.0001f && flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
 }
