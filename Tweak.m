@@ -3318,7 +3318,7 @@ static void InitAudioWebKit(NSString *bid) {
 }
 static void AudioListenExt(void) {
     NSArray *what = @[@"Orbit loaded", @"sets its audio", @"Orbit made it mix", @"starts audio"];
-    for (NSString *k in @[@"GPU", @"WebContent", @"StoreKit"])
+    for (NSString *k in @[@"GPU", @"WebContent", @"StoreKit", @"Other"])
         for (int e = 0; e < 4; e++) {
             int t;
             NSString *msg = [NSString stringWithFormat:@"audio %@: %@", k, what[e]];

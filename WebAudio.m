@@ -109,10 +109,9 @@ static void ImageAdded(const struct mach_header *mh, intptr_t slide) {
 __attribute__((constructor)) static void OrbitWebInit(void) {
     @autoreleasepool {
         if (@available(iOS 15.0, *)) {} else return;
+        // only loaded into WebKit's processes (OrbitWeb.plist); the name only decides how it is reported
         NSString *exe = NSProcessInfo.processInfo.processName;
-        if ([exe hasSuffix:@"WebKit.GPU"]) gKind = @"GPU";
-        else if ([exe hasSuffix:@"WebKit.WebContent"]) gKind = @"WebContent";
-        else return;
+        gKind = [exe containsString:@"GPU"] ? @"GPU" : [exe containsString:@"WebContent"] ? @"WebContent" : @"Other";
         Event(0);
         TryHook();
         _dyld_register_func_for_add_image(ImageAdded);
