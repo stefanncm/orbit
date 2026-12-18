@@ -623,103 +623,6 @@ static void Orb_showPhoneTabOrder(UIViewController *self, SEL _cmd) {
 }
 
 
-// --- Audio: apps that may still pause the music ---
-// Same default list as the tweak (Tweak.m OrbDefaultAudioPlayers)
-static NSArray<NSString *> *OrbDefaultAudioPlayers(void) {
-    return @[@"com.apple.Music", @"com.apple.podcasts", @"com.apple.mobilephone", @"com.apple.facetime", @"com.apple.MobileSMS", @"com.apple.VoiceMemos",
-             @"com.apple.tv", @"com.apple.mobilesafari", @"com.apple.iBooks",
-             @"com.google.ios.youtube", @"com.google.ios.youtubemusic", @"com.google.ios.youtubekids",
-             @"com.spotify.client", @"com.soundcloud.TouchApp", @"com.aspiro.TIDAL", @"com.deezer.Deezer",
-             @"com.amazon.mp3.AppStore", @"com.audible.iphone", @"com.shazam.Shazam",
-             @"com.netflix.Netflix", @"com.amazon.aiv.AIVApp", @"com.disney.disneyplus", @"com.wbd.stream", @"com.hbo.hbonow",
-             @"tv.twitch", @"org.videolan.vlc-ios", @"com.firecore.infuse", @"com.plexapp.plex", @"com.google.chrome.ios",
-             @"com.zhiliaoapp.musically", @"com.burbn.instagram", @"com.facebook.Facebook", @"com.atebits.Tweetie2",
-             @"net.whatsapp.WhatsApp", @"ph.telegra.Telegraph", @"com.facebook.Messenger", @"com.hammerandchisel.discord",
-             @"com.skype.skype", @"us.zoom.videomeetings", @"com.microsoft.skype.teams"];
-}
-@interface OrbAudioPlayersController : UITableViewController <UISearchResultsUpdating>
-@property (nonatomic, strong) NSArray<NSDictionary *> *apps, *shown;   // {id, name}
-@property (nonatomic, strong) NSMutableSet<NSString *> *players;
-@property (nonatomic, strong) UISearchController *search;
-@end
-@implementation OrbAudioPlayersController
-- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.title = @"Players";
-    CFPreferencesAppSynchronize(Orb_DOMAIN);
-    NSArray *saved = (__bridge_transfer NSArray *)CFPreferencesCopyAppValue(CFSTR("audioPlayers"), Orb_DOMAIN);
-    self.players = [NSMutableSet setWithArray:[saved isKindOfClass:NSArray.class] ? saved : OrbDefaultAudioPlayers()];
-    NSMutableArray *apps = [NSMutableArray array];
-    Class ws = objc_getClass("LSApplicationWorkspace");
-    id w = ws ? ((id (*)(id, SEL))objc_msgSend)(ws, NSSelectorFromString(@"defaultWorkspace")) : nil;
-    NSArray *all = [w respondsToSelector:NSSelectorFromString(@"allInstalledApplications")] ? ((id (*)(id, SEL))objc_msgSend)(w, NSSelectorFromString(@"allInstalledApplications")) : @[];
-    for (id a in all) {
-        NSString *bid = [a respondsToSelector:NSSelectorFromString(@"applicationIdentifier")] ? [a valueForKey:@"applicationIdentifier"] : nil;
-        NSString *type = [a respondsToSelector:NSSelectorFromString(@"applicationType")] ? [a valueForKey:@"applicationType"] : nil;
-        if (!bid.length) continue;
-        NSArray *tags = [a respondsToSelector:NSSelectorFromString(@"appTags")] ? [a valueForKey:@"appTags"] : nil;
-        if ([tags containsObject:@"hidden"]) continue;
-        if (![type isEqualToString:@"User"] && ![type isEqualToString:@"System"]) continue;
-        NSString *name = [a respondsToSelector:NSSelectorFromString(@"localizedName")] ? [a valueForKey:@"localizedName"] : nil;
-        [apps addObject:@{@"id": bid, @"name": name.length ? name : bid}];
-    }
-    [apps sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) { return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]]; }];
-    self.apps = self.shown = apps;
-    self.search = [[UISearchController alloc] initWithSearchResultsController:nil];
-    self.search.searchResultsUpdater = self;
-    self.search.obscuresBackgroundDuringPresentation = NO;
-    self.navigationItem.searchController = self.search;
-    self.navigationItem.hidesSearchBarWhenScrolling = NO;
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Reset" style:UIBarButtonItemStylePlain target:self action:@selector(resetList)];
-}
-- (void)updateSearchResultsForSearchController:(UISearchController *)sc {
-    NSString *q = sc.searchBar.text;
-    self.shown = q.length ? [self.apps filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"name CONTAINS[cd] %@ OR id CONTAINS[cd] %@", q, q]] : self.apps;
-    [self.tableView reloadData];
-}
-- (void)save {
-    CFPreferencesSetAppValue(CFSTR("audioPlayers"), (__bridge CFArrayRef)self.players.allObjects, Orb_DOMAIN);
-    CFPreferencesAppSynchronize(Orb_DOMAIN);
-    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.stefanncm.orbit/prefs.changed"), NULL, NULL, true);
-}
-- (void)resetList {
-    self.players = [NSMutableSet setWithArray:OrbDefaultAudioPlayers()];
-    CFPreferencesSetAppValue(CFSTR("audioPlayers"), NULL, Orb_DOMAIN);
-    CFPreferencesAppSynchronize(Orb_DOMAIN);
-    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("com.stefanncm.orbit/prefs.changed"), NULL, NULL, true);
-    [self.tableView reloadData];
-}
-- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return (NSInteger)self.shown.count; }
-- (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
-    return @"Checked apps can pause your music as usual: music and video players, and apps with voice messages or calls. Every other app (games, ads) keeps your music playing. Close an app from the App Switcher and reopen it after changing it here.";
-}
-- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
-    UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"app"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"app"];
-    NSDictionary *a = self.shown[ip.row];
-    c.textLabel.text = a[@"name"];
-    c.detailTextLabel.text = a[@"id"];
-    c.detailTextLabel.textColor = UIColor.secondaryLabelColor;
-    UIImage *icon = nil;
-    SEL iconSel = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
-    if ([UIImage respondsToSelector:iconSel])
-        icon = ((UIImage *(*)(id, SEL, NSString *, int, CGFloat))objc_msgSend)(UIImage.class, iconSel, a[@"id"], 0, UIScreen.mainScreen.scale);
-    c.imageView.image = icon;
-    c.accessoryType = [self.players containsObject:a[@"id"]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
-    return c;
-}
-- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
-    NSString *bid = self.shown[ip.row][@"id"];
-    if ([self.players containsObject:bid]) [self.players removeObject:bid]; else [self.players addObject:bid];
-    [self save];
-    [t reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
-    [t deselectRowAtIndexPath:ip animated:YES];
-}
-@end
-static void Orb_showAudioPlayers(UIViewController *self, SEL _cmd) {
-    [self.navigationController pushViewController:[OrbAudioPlayersController new] animated:YES];
-}
-
 static void OrbMakeClass(const char *name, Class base) {
     if (objc_getClass(name)) return;
     Class c = objc_allocateClassPair(base, name, 0);
@@ -733,7 +636,6 @@ static void OrbMakeClass(const char *name, Class base) {
     class_addMethod(c, NSSelectorFromString(@"userspaceReboot"), (IMP)Orb_userspaceReboot, "v@:");
     class_addMethod(c, NSSelectorFromString(@"showWATabOrder"), (IMP)Orb_showWATabOrder, "v@:");
     class_addMethod(c, NSSelectorFromString(@"showPhoneTabOrder"), (IMP)Orb_showPhoneTabOrder, "v@:");
-    class_addMethod(c, NSSelectorFromString(@"showAudioPlayers"), (IMP)Orb_showAudioPlayers, "v@:");
     if (sSuperCellForRow) class_addMethod(c, @selector(tableView:cellForRowAtIndexPath:), (IMP)Orb_cellForRow, "@@:@@");
     objc_registerClassPair(c);
 }
