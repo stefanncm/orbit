@@ -12,6 +12,7 @@
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#include <notify.h>
 #import <objc/message.h>
 #import <mach-o/dyld.h>
 #import <substrate.h>
@@ -1025,9 +1026,11 @@ static void CloseOpenFolder(void) {
     if ([ctl respondsToSelector:timer]) ((void (*)(id, SEL))objc_msgSend)(ctl, timer);
 }
 
+static void AudioPublishFront(id display);
 static void (*orig_frontDisplayDidChange)(id, SEL, id);
 static void new_frontDisplayDidChange(id self, SEL _cmd, id display) {
     orig_frontDisplayDidChange(self, _cmd, display);
+    AudioPublishFront(display);
     if (B(@"autoCloseFolders") && display && [NSStringFromClass([display class]) containsString:@"Application"])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ CloseOpenFolder(); });
 }
@@ -2954,7 +2957,18 @@ static BOOL AudioIsPlayerApp(void) {
     NSArray *players = [list isKindOfClass:NSArray.class] ? list : OrbDefaultAudioPlayers();
     return gAudioBid && [players containsObject:gAudioBid];
 }
-static BOOL AudioActive(void) { return B(@"audioProtect") && !AudioIsPlayerApp(); }
+// WebKit (web ads): videos in web views are played by WebKit's own processes (com.apple.WebKit.GPU /
+// WebContent), not by the app. SpringBoard publishes whether the app on screen wants its audio mixed
+// (0 = leave alone, 1 = a player app, 2 = mix) and WebKit's processes follow it.
+#define ORB_WEBMIX_NOTIFY "com.stefanncm.orbit.webmix"
+static BOOL gAudioWebKit;
+static int gWebMixToken = -1;
+static BOOL WebMixWanted(void) {
+    if (gWebMixToken < 0 && notify_register_check(ORB_WEBMIX_NOTIFY, &gWebMixToken) != NOTIFY_STATUS_OK) { gWebMixToken = -1; return NO; }
+    uint64_t v = 0; notify_get_state(gWebMixToken, &v);
+    return v == 2;
+}
+static BOOL AudioActive(void) { return gAudioWebKit ? WebMixWanted() : (B(@"audioProtect") && !AudioIsPlayerApp()); }
 // 0-100: how loud other apps are while the music plays (100 = normal, just mixed)
 static float AudioOthersVolume(void) {
     if (!AudioActive()) return 100;
@@ -3242,6 +3256,25 @@ static BOOL new_ncPlaySound(id self, SEL _cmd, id request, id dest) {
     }
     return orig_ncPlaySound(self, _cmd, request, dest);
 }
+static void AudioPublishFront(id display) {
+    static int token = -1; static uint64_t last = 99;
+    if (token < 0 && notify_register_check(ORB_WEBMIX_NOTIFY, &token) != NOTIFY_STATUS_OK) { token = -1; return; }
+    NSString *front = [display respondsToSelector:@selector(bundleIdentifier)] ? [display bundleIdentifier] : nil;
+    uint64_t v = 0;
+    if (B(@"audioProtect") && front.length) {
+        id list = gPrefs[@"audioPlayers"];
+        NSArray *players = [list isKindOfClass:NSArray.class] ? list : OrbDefaultAudioPlayers();
+        if ([players containsObject:front]) v = 1;
+        else if (![front hasPrefix:@"com.apple."]) v = 2;   // games and other App Store apps
+    }
+    notify_set_state(token, v);
+    if (v != last) { last = v; Log(@"audio: on screen %@ -> web audio %@", front ?: @"(home)", v == 2 ? @"mixed" : @"normal"); notify_post(ORB_WEBMIX_NOTIFY); }
+}
+static void InitAudioWebKit(void) {
+    gAudioWebKit = YES;
+    TryHookAudio();   // only the audio session part matters here; it follows WebMixWanted()
+    _dyld_register_func_for_add_image(AudioImageAdded);
+}
 static void InitAudioSpringBoard(void) {
     Hook("SBNCSoundController", @selector(playSoundForNotificationRequest:presentingDestination:), (IMP)new_ncPlaySound, (IMP *)&orig_ncPlaySound);
 }
@@ -3306,6 +3339,7 @@ __attribute__((constructor)) static void OrbitInit(void) {
             if ([bid isEqualToString:@"com.apple.AppStore"]) InitAppStore();
             if ([bid isEqualToString:@"com.apple.mobilesafari"]) InitSafari();
             if ([bid isEqualToString:@"com.apple.Preferences"]) InitSettingsGroups();
+            if ([bid hasPrefix:@"com.apple.WebKit."]) { InitAudioWebKit(); return; }   // web ads' sound
             InitWhatsApp();
             // keep music playing: every app, but only processes that are real apps (not extensions or services)
             // only App Store apps (games, ad-supported apps): they live in /var/containers/Bundle/Application.
