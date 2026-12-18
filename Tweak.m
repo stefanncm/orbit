@@ -3076,15 +3076,44 @@ static void (*orig_avpPlay)(id, SEL);
 static void new_avpPlay(id self, SEL _cmd) { AudioTrack(self); orig_avpPlay(self, _cmd); }
 static BOOL (*orig_aapPlay)(id, SEL);
 static BOOL new_aapPlay(id self, SEL _cmd) { AudioTrack(self); return orig_aapPlay(self, _cmd); }
+// Web ads (WKWebView): their sound is played by a separate WebKit process that Orbit can't change, and
+// WebKit stops other audio for any audible video. A muted page plays as "ambient", so while the music
+// plays, web views in this app are muted (they get their sound back when the music stops).
+static NSHashTable *gAudioWebViews;
+static BOOL gAudioOtherPlaying;
+static void AudioMuteWebView(id wv) {
+    SEL sel = NSSelectorFromString(@"_setPageMuted:");
+    if (![wv respondsToSelector:sel]) return;
+    ((void (*)(id, SEL, NSUInteger))objc_msgSend)(wv, sel, gAudioOtherPlaying ? 1 : 0); // 1 = audio muted
+}
+static void (*orig_wkDidMoveToWindow)(UIView *, SEL);
+static void new_wkDidMoveToWindow(UIView *self, SEL _cmd) {
+    orig_wkDidMoveToWindow(self, _cmd);
+    static Class wk; if (!wk) wk = objc_getClass("WKWebView");
+    if (!AudioActive() || !self.window || ![self isKindOfClass:wk]) return;
+    if (!gAudioWebViews) gAudioWebViews = [NSHashTable weakObjectsHashTable];
+    if (![gAudioWebViews containsObject:self]) {
+        [gAudioWebViews addObject:self];
+        if (gAudioOtherPlaying) ALog(@"audio: web view on screen while music plays -> muted");
+    }
+    AudioMuteWebView(self);
+}
 // Twice a second while the app is open: is another app (the music) playing?
 static void AudioTick(void) {
     float g = 1.0f;
     float pct = AudioOthersVolume();
-    if (pct < 99.5f && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground) {
+    BOOL other = NO;
+    if (AudioActive() && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground) {
         Class as = objc_getClass("AVAudioSession");
         id session = as ? ((id (*)(id, SEL))objc_msgSend)(as, @selector(sharedInstance)) : nil;
         if ([session respondsToSelector:@selector(secondaryAudioShouldBeSilencedHint)] && ((BOOL (*)(id, SEL))objc_msgSend)(session, @selector(secondaryAudioShouldBeSilencedHint)))
-            g = pct / 100.0f;
+            other = YES;
+    }
+    if (other && pct < 99.5f) g = pct / 100.0f;
+    if (other != gAudioOtherPlaying) {
+        gAudioOtherPlaying = other;
+        ALog(@"audio: other audio %@", other ? @"playing" : @"stopped");
+        for (id wv in gAudioWebViews.allObjects) AudioMuteWebView(wv);
     }
     if (fabsf(g - gAudioGain) > 0.001f) {
         ALog(@"audio: this app's volume %d%%%@", (int)lroundf(g * 100), g < 0.999f ? @" while other audio plays" : @"");
@@ -3157,6 +3186,11 @@ static void TryHookAudio(void) {
         Hook("AVPlayer", @selector(play), (IMP)new_avpPlay, (IMP *)&orig_avpPlay);
         Hook("AVPlayer", @selector(setVolume:), (IMP)new_avpSetVolume, (IMP *)&orig_avpSetVolume);
     }
+    static BOOL webView;
+    if (!webView && objc_getClass("WKWebView")) {
+        webView = YES;
+        Hook("WKWebView", @selector(didMoveToWindow), (IMP)new_wkDidMoveToWindow, (IMP *)&orig_wkDidMoveToWindow);
+    }
     if (!audioPlayer && objc_getClass("AVAudioPlayer")) {
         audioPlayer = YES;
         Hook("AVAudioPlayer", @selector(play), (IMP)new_aapPlay, (IMP *)&orig_aapPlay);
@@ -3166,7 +3200,7 @@ static void TryHookAudio(void) {
 static void AudioImageAdded(const struct mach_header *mh, intptr_t slide) {
     Dl_info info;
     if (!dladdr(mh, &info) || !info.dli_fname) return;
-    if (!strstr(info.dli_fname, "AVFAudio") && !strstr(info.dli_fname, "AVFoundation")) return;
+    if (!strstr(info.dli_fname, "AVFAudio") && !strstr(info.dli_fname, "AVFoundation") && !strstr(info.dli_fname, "WebKit.framework")) return;
     dispatch_async(dispatch_get_main_queue(), ^{ TryHookAudio(); });
 }
 static void InitAudio(NSString *bid) {
