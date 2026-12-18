@@ -3308,7 +3308,10 @@ __attribute__((constructor)) static void OrbitInit(void) {
             if ([bid isEqualToString:@"com.apple.Preferences"]) InitSettingsGroups();
             InitWhatsApp();
             // keep music playing: every app, but only processes that are real apps (not extensions or services)
-            if (bid && [NSBundle.mainBundle.bundlePath hasSuffix:@".app"] && ![bid isEqualToString:@"com.apple.ScreenshotServicesService"]) InitAudio(bid);
+            // only App Store apps (games, ad-supported apps): they live in /var/containers/Bundle/Application.
+            // System services (InCallService, MediaRemoteUI, Spotlight, CarPlay, PosterBoard...) and jailbreak apps stay untouched.
+            NSString *bp = NSBundle.mainBundle.bundlePath.stringByResolvingSymlinksInPath;
+            if (bid && [bp hasSuffix:@".app"] && ([bp hasPrefix:@"/private/var/containers/Bundle/Application/"] || [bp hasPrefix:@"/var/containers/Bundle/Application/"])) InitAudio(bid);
             if (![bid isEqualToString:@"com.apple.mobilephone"]) return; // other apps: keyboard, calls, App Store, Safari
         }
         WriteReport();
