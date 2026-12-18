@@ -3003,25 +3003,35 @@ static BOOL new_asSetCatPolicy(id self, SEL _cmd, NSString *cat, NSString *mode,
 static volatile float gAudioGain = 1.0f;
 // Low-level audio (games, Unity, FMOD): wrap the render callback and scale what it produces.
 typedef struct { AURenderCallback proc; void *refCon; AudioUnit unit; AudioUnitScope scope; AudioUnitElement el; AudioStreamBasicDescription fmt; int fmtAge; } OrbRenderWrap;
-static void OrbScale(OrbRenderWrap *w, AudioBufferList *io, float g, AudioUnitRenderActionFlags *flags) {
-    if (w->fmtAge-- <= 0) {   // read the sample format now and then (it can change when the route changes)
-        UInt32 sz = sizeof(w->fmt);
-        if (AudioUnitGetProperty(w->unit, kAudioUnitProperty_StreamFormat, w->scope, w->el, &w->fmt, &sz) != noErr) memset(&w->fmt, 0, sizeof(w->fmt));
-        w->fmtAge = 500;
+// The sample format comes from the buffer itself (bytes per sample = bytes / frames / channels):
+// asking the audio unit for its format gave the wrong answer in some games and turned their sound into noise.
+// 1 = float samples, 2 = integer samples, 0 = can't tell yet (silence)
+static int OrbSampleKind(const float *f, UInt32 count) {
+    UInt32 n = count < 128 ? count : 128, nonzero = 0;
+    for (UInt32 k = 0; k < n; k++) {
+        float v = f[k];
+        if (v == 0.0f) continue;
+        nonzero++;
+        if (!isfinite(v) || fabsf(v) > 8.0f || fabsf(v) < 1e-30f) return 2;   // ints read as floats: NaN, huge or tiny
     }
-    UInt32 bits = w->fmt.mBitsPerChannel, fl = w->fmt.mFormatFlags;
-    // Only formats we're sure about: 32-bit float or 16-bit signed integer PCM, native byte order.
-    // Anything else is left untouched (scaling a misread format turns music into noise).
-    BOOL pcm = w->fmt.mFormatID == kAudioFormatLinearPCM && !(fl & kAudioFormatFlagIsBigEndian);
-    BOOL isFloat = pcm && (fl & kAudioFormatFlagIsFloat) && bits == 32;
-    BOOL isS16 = pcm && !(fl & kAudioFormatFlagIsFloat) && (fl & kAudioFormatFlagIsSignedInteger) && bits == 16;
-    if (!isFloat && !isS16 && g > 0.0001f) return;
+    return nonzero >= 4 ? 1 : 0;
+}
+static void OrbScale(OrbRenderWrap *w, AudioBufferList *io, UInt32 frames, float g, AudioUnitRenderActionFlags *flags) {
     for (UInt32 i = 0; i < io->mNumberBuffers; i++) {
         void *d = io->mBuffers[i].mData; UInt32 n = io->mBuffers[i].mDataByteSize;
-        if (!d) continue;
+        if (!d || !n) continue;
         if (g <= 0.0001f) { memset(d, 0, n); continue; }
-        if (isFloat) { float *f = d; for (UInt32 k = 0; k < n / 4; k++) f[k] *= g; }
-        else { SInt16 *x = d; for (UInt32 k = 0; k < n / 2; k++) x[k] = (SInt16)(x[k] * g); }
+        UInt32 ch = io->mBuffers[i].mNumberChannels ?: 1;
+        if (!frames || n % (frames * ch)) continue;
+        UInt32 bps = n / (frames * ch);
+        if (bps == 2) { SInt16 *x = d; for (UInt32 k = 0; k < n / 2; k++) x[k] = (SInt16)(x[k] * g); }
+        else if (bps == 4) {
+            if (w->fmtAge != 1 && w->fmtAge != 2) w->fmtAge = OrbSampleKind(d, n / 4);   // decided once there is sound
+            if (w->fmtAge == 0) continue;
+            if (w->fmtAge == 1) { float *f = d; for (UInt32 k = 0; k < n / 4; k++) f[k] *= g; }
+            else { SInt32 *x = d; for (UInt32 k = 0; k < n / 4; k++) x[k] = (SInt32)((double)x[k] * g); }
+        }
+        // other sizes (24-bit packed, 64-bit): left untouched
     }
     if (g <= 0.0001f && flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
 }
@@ -3029,7 +3039,7 @@ static OSStatus OrbRender(void *refCon, AudioUnitRenderActionFlags *flags, const
     OrbRenderWrap *w = (OrbRenderWrap *)refCon;
     OSStatus r = w->proc(w->refCon, flags, ts, bus, frames, io);
     float g = gAudioGain;
-    if (g < 0.999f && io) OrbScale(w, io, g, flags);
+    if (g < 0.999f && io) OrbScale(w, io, frames, g, flags);
     return r;
 }
 static OSStatus (*orig_AUSetProperty)(AudioUnit, AudioUnitPropertyID, AudioUnitScope, AudioUnitElement, const void *, UInt32);
