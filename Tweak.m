@@ -3135,7 +3135,10 @@ static void (*orig_wkDidMoveToWindow)(UIView *, SEL);
 static void new_wkDidMoveToWindow(UIView *self, SEL _cmd) {
     orig_wkDidMoveToWindow(self, _cmd);
     static Class wk; if (!wk) wk = objc_getClass("WKWebView");
-    if (!AudioActive() || !self.window || ![self isKindOfClass:wk]) return;
+    if (!AudioActive() || ![self isKindOfClass:wk]) return;
+    // tell SpringBoard when a web view (ad) comes and goes: "Resume Music After Ads" waits for it to go
+    notify_post(self.window ? "com.stefanncm.orbit.ad.shown" : "com.stefanncm.orbit.ad.hidden");
+    if (!self.window) { ALog(@"audio: web view gone"); return; }
     if (!gAudioWebViews) gAudioWebViews = [NSHashTable weakObjectsHashTable];
     if (![gAudioWebViews containsObject:self]) {
         [gAudioWebViews addObject:self];
@@ -3320,6 +3323,12 @@ static BOOL OtherNonMixableAudio(void) {
     id s = AudioSharedSession();
     return [s respondsToSelector:@selector(secondaryAudioShouldBeSilencedHint)] && ((BOOL (*)(id, SEL))objc_msgSend)(s, @selector(secondaryAudioShouldBeSilencedHint));
 }
+static CFAbsoluteTime gAdShownAt, gAdHiddenAt;
+static void AudioListenAds(void) {
+    int t;
+    notify_register_dispatch("com.stefanncm.orbit.ad.shown", &t, dispatch_get_main_queue(), ^(int tok) { gAdShownAt = CFAbsoluteTimeGetCurrent(); });
+    notify_register_dispatch("com.stefanncm.orbit.ad.hidden", &t, dispatch_get_main_queue(), ^(int tok) { gAdHiddenAt = CFAbsoluteTimeGetCurrent(); });
+}
 static void AudioResumeWatch(CFAbsoluteTime stoppedAt, NSString *player, BOOL adSeen) {
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     if (!B(@"audioProtect") || !ResumeOn()) return;
@@ -3330,9 +3339,11 @@ static void AudioResumeWatch(CFAbsoluteTime stoppedAt, NSString *player, BOOL ad
     if ([m respondsToSelector:@selector(isPlaying)] && ((BOOL (*)(id, SEL))objc_msgSend)(m, @selector(isPlaying))) return; // already playing again
     BOOL ad = OtherNonMixableAudio();
     if (ad) adSeen = YES;
-    if (!adSeen && now - stoppedAt > 3) return;                         // nothing took the audio: a normal stop
+    BOOL webAd = gAdShownAt >= stoppedAt - 15;                          // an ad page came up around the stop
+    BOOL webAdGone = webAd && gAdHiddenAt > stoppedAt && gAdHiddenAt >= gAdShownAt && now - gAdHiddenAt >= 1;
+    if (!adSeen && !webAd && now - stoppedAt > 3) { Log(@"audio: %@ stopped, no ad seen -> not resuming", player); WriteReport(); return; }
     if (now - stoppedAt > 180) { Log(@"audio: gave up resuming %@", player); WriteReport(); return; }
-    if (adSeen && !ad) {
+    if ((adSeen && !ad) || webAdGone) {
         Boolean (*send)(uint32_t, CFDictionaryRef) = orig_mrSend[0] ? (Boolean (*)(uint32_t, CFDictionaryRef))orig_mrSend[0] : (Boolean (*)(uint32_t, CFDictionaryRef))dlsym(RTLD_DEFAULT, "MRMediaRemoteSendCommand");
         if (send) send(0, NULL);   // play
         NSString *t = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle];
@@ -3386,6 +3397,7 @@ static void AudioListenExt(void) {
 }
 static void InitAudioSpringBoard(void) {
     AudioListenExt();
+    AudioListenAds();
     HookMediaCommands();
     dispatch_async(dispatch_get_main_queue(), ^{ AudioWatchMedia(); });
     Hook("SBNCSoundController", @selector(playSoundForNotificationRequest:presentingDestination:), (IMP)new_ncPlaySound, (IMP *)&orig_ncPlaySound);
