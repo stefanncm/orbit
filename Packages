@@ -1,26 +1,4 @@
 Package: com.stefanncm.orbit
-Version: 2.0.0
-Architecture: iphoneos-arm64
-Maintainer: stefanncm
-Installed-Size: 1076
-Depends: mobilesubstrate, preferenceloader, firmware (>= 16.0)
-Conflicts: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
-Replaces: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
-Filename: debs/Orbit_2.0.0_rootless_iphoneos-arm64.deb
-Size: 126280
-MD5sum: 25506d724edd8e3d5ba6aae3ff498958
-SHA1: 2cc2959b7f987ffb8d510608cf7f9ae8394010be
-SHA256: 78c96579d4f7b3f2e7273f679941097a6ba7a2c214b3ec6f561d60bfb91ce2d2
-Section: Tweaks
-Homepage: https://github.com/stefanncm/orbit
-Description: All-in-one tweak for iOS 16 and iOS 17 (Dopamine rootless and RootHide): Lock Screen, Phone, SpringBoard, App Switcher, Control Center, WhatsApp, Settings grouping and more, with backup and restore. Replaces Orbit16 and Orbit17 and keeps their settings.
-Author: stefanncm
-Depiction: https://stefanncm.github.io/orbit/depictions/orbit.html
-Icon: https://stefanncm.github.io/orbit/icon.png
-Name: Orbit
-Sileodepiction: https://stefanncm.github.io/orbit/depictions/orbit.json
-
-Package: com.stefanncm.orbit
 Version: 2.0.1
 Architecture: iphoneos-arm64e
 Maintainer: stefanncm
@@ -39,28 +17,6 @@ Description: All-in-one tweak for iOS 16 and iOS 17 (Dopamine rootless and RootH
 Author: stefanncm
 Depiction: https://stefanncm.github.io/orbit/depictions/orbit.html
 Icon: https://stefanncm.github.io/orbit/icon.png
-Name: Orbit
-Sileodepiction: https://stefanncm.github.io/orbit/depictions/orbit.json
-
-Package: com.stefanncm.orbit
-Version: 2.0.2
-Architecture: iphoneos-arm64e
-Maintainer: stefanncm
-Installed-Size: 1072
-Depends: mobilesubstrate, preferenceloader, firmware (>= 16.0)
-Conflicts: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
-Replaces: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
-Filename: debs/Orbit_2.0.2_roothide_iphoneos-arm64e.deb
-Size: 124308
-MD5sum: c2563a5909ab5c61aa194a0950bc98d8
-SHA1: 4ac9d0a95d5b5919e1372f80d5de440d2cd6268d
-SHA256: 19d04a82f18522f88faf40f28fa9c69763c65a4b0def88415c47262dd98292c8
-Section: Tweaks
-Homepage: https://github.com/stefanncm/orbit
-Description: All-in-one tweak for iOS 16 and iOS 17 (Dopamine rootless and RootHide): Lock Screen, Phone, SpringBoard, App Switcher, Control Center, WhatsApp, Settings grouping and more, with backup and restore. Replaces Orbit16 and Orbit17 and keeps their settings.
-Author: stefanncm
-Depiction: https://stefanncm.github.io/orbit/depictions/orbit.html
-Icon: https://stefanncm.github.io/orbit/orbit-icon.png
 Name: Orbit
 Sileodepiction: https://stefanncm.github.io/orbit/depictions/orbit.json
 
@@ -87,6 +43,28 @@ Name: Orbit
 Sileodepiction: https://stefanncm.github.io/orbit/depictions/orbit.json
 
 Package: com.stefanncm.orbit
+Version: 2.0.2
+Architecture: iphoneos-arm64e
+Maintainer: stefanncm
+Installed-Size: 1072
+Depends: mobilesubstrate, preferenceloader, firmware (>= 16.0)
+Conflicts: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
+Replaces: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
+Filename: debs/Orbit_2.0.2_roothide_iphoneos-arm64e.deb
+Size: 124308
+MD5sum: c2563a5909ab5c61aa194a0950bc98d8
+SHA1: 4ac9d0a95d5b5919e1372f80d5de440d2cd6268d
+SHA256: 19d04a82f18522f88faf40f28fa9c69763c65a4b0def88415c47262dd98292c8
+Section: Tweaks
+Homepage: https://github.com/stefanncm/orbit
+Description: All-in-one tweak for iOS 16 and iOS 17 (Dopamine rootless and RootHide): Lock Screen, Phone, SpringBoard, App Switcher, Control Center, WhatsApp, Settings grouping and more, with backup and restore. Replaces Orbit16 and Orbit17 and keeps their settings.
+Author: stefanncm
+Depiction: https://stefanncm.github.io/orbit/depictions/orbit.html
+Icon: https://stefanncm.github.io/orbit/orbit-icon.png
+Name: Orbit
+Sileodepiction: https://stefanncm.github.io/orbit/depictions/orbit.json
+
+Package: com.stefanncm.orbit
 Version: 2.1.0
 Architecture: iphoneos-arm64
 Maintainer: stefanncm
@@ -99,28 +77,6 @@ Size: 123044
 MD5sum: 67f6eb9f40b27805766c83fd5362dd43
 SHA1: f3b3437365fc3b243a420d334b648aa6d2d3c432
 SHA256: 703fe99e63bbdb20dc497b695c979866df58b74696e679b86da84a022632dbe8
-Section: Tweaks
-Homepage: https://github.com/stefanncm/orbit
-Description: All-in-one tweak for iOS 15, 16 and 17 (Dopamine rootless and RootHide): Lock Screen, Phone, SpringBoard, App Switcher, Control Center, WhatsApp, Settings grouping and more, with backup and restore. Replaces Orbit16 and Orbit17 and keeps their settings.
-Author: stefanncm
-Depiction: https://stefanncm.github.io/orbit/depictions/orbit.html
-Icon: https://stefanncm.github.io/orbit/orbit-icon.png
-Name: Orbit
-Sileodepiction: https://stefanncm.github.io/orbit/depictions/orbit.json
-
-Package: com.stefanncm.orbit
-Version: 2.1.0
-Architecture: iphoneos-arm64e
-Maintainer: stefanncm
-Installed-Size: 1084
-Depends: mobilesubstrate, preferenceloader, firmware (>= 15.0)
-Conflicts: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
-Replaces: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
-Filename: debs/Orbit_2.1.0_roothide_iphoneos-arm64e.deb
-Size: 123182
-MD5sum: 3a11dedc41248dad981db07fa38b4d7a
-SHA1: 1bab6da00885e92871c211d171be894995f838ac
-SHA256: e854cb6475a2e75fc76a9db7e0074d23fc0da7e0abc9dcd0386e951c20e7d49e
 Section: Tweaks
 Homepage: https://github.com/stefanncm/orbit
 Description: All-in-one tweak for iOS 15, 16 and 17 (Dopamine rootless and RootHide): Lock Screen, Phone, SpringBoard, App Switcher, Control Center, WhatsApp, Settings grouping and more, with backup and restore. Replaces Orbit16 and Orbit17 and keeps their settings.
@@ -209,6 +165,50 @@ Size: 132544
 MD5sum: 55493cdfe9d2d29e1aa9f251ec20e073
 SHA1: 5f72a2b12b705cc06bf8bb87546b7a919646ec5c
 SHA256: c43551ee4a500c7ae2faace1ac316679f883022e01f8295d3802f56744c085b3
+Section: Tweaks
+Homepage: https://github.com/stefanncm/orbit
+Description: All-in-one tweak for iOS 15, 16 and 17 (Dopamine rootless and RootHide): Lock Screen, Phone, SpringBoard, App Switcher, Control Center, WhatsApp, Settings grouping and more, with backup and restore. Replaces Orbit16 and Orbit17 and keeps their settings.
+Author: stefanncm
+Depiction: https://stefanncm.github.io/orbit/depictions/orbit.html
+Icon: https://stefanncm.github.io/orbit/orbit-icon.png
+Name: Orbit
+Sileodepiction: https://stefanncm.github.io/orbit/depictions/orbit.json
+
+Package: com.stefanncm.orbit
+Version: 2.2.1
+Architecture: iphoneos-arm64e
+Maintainer: stefanncm
+Installed-Size: 1104
+Depends: mobilesubstrate, preferenceloader, firmware (>= 15.0)
+Conflicts: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
+Replaces: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
+Filename: debs/Orbit_2.2.1_roothide_iphoneos-arm64e.deb
+Size: 135252
+MD5sum: b475e010a554912bee0cc72702e908df
+SHA1: 6a26af1f53e2b407ebab23235630a11366677f8f
+SHA256: ce2fa374e801a2f7410c20be487db75e285190e4859ed66b01f8bb5a62038d1b
+Section: Tweaks
+Homepage: https://github.com/stefanncm/orbit
+Description: All-in-one tweak for iOS 15, 16 and 17 (Dopamine rootless and RootHide): Lock Screen, Phone, SpringBoard, App Switcher, Control Center, WhatsApp, Settings grouping and more, with backup and restore. Replaces Orbit16 and Orbit17 and keeps their settings.
+Author: stefanncm
+Depiction: https://stefanncm.github.io/orbit/depictions/orbit.html
+Icon: https://stefanncm.github.io/orbit/orbit-icon.png
+Name: Orbit
+Sileodepiction: https://stefanncm.github.io/orbit/depictions/orbit.json
+
+Package: com.stefanncm.orbit
+Version: 2.2.1
+Architecture: iphoneos-arm64
+Maintainer: stefanncm
+Installed-Size: 1104
+Depends: mobilesubstrate, preferenceloader, firmware (>= 15.0)
+Conflicts: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
+Replaces: com.stefanncm.orbit17 (<< 2.0), com.stefanncm.orbit16 (<< 2.0), com.local.orbit17, com.local.jynx17
+Filename: debs/Orbit_2.2.1_rootless_iphoneos-arm64.deb
+Size: 135450
+MD5sum: b8c86d9ad4923b86d0b4aa14c9164df1
+SHA1: 6dc7330dc2327d17efb5e9fbf731440a646a2ae1
+SHA256: 9e7c3684b2590c2dbff3ebcda7f2672194d8299a653b116b47205f5c7f6a7158
 Section: Tweaks
 Homepage: https://github.com/stefanncm/orbit
 Description: All-in-one tweak for iOS 15, 16 and 17 (Dopamine rootless and RootHide): Lock Screen, Phone, SpringBoard, App Switcher, Control Center, WhatsApp, Settings grouping and more, with backup and restore. Replaces Orbit16 and Orbit17 and keeps their settings.
