@@ -3301,16 +3301,14 @@ static void AudioPublishFront(id display) {
 // Never after the user paused it (Control Center, Lock Screen, headphones through SpringBoard).
 static CFAbsoluteTime gUserPausedAt;
 static BOOL ResumeOn(void) { id v = gPrefs[@"audioResumeAfterAds"]; return [v respondsToSelector:@selector(boolValue)] ? [v boolValue] : YES; } // on by default
-typedef uintptr_t (*MRSendFn)(uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+// The MediaRemote send functions take different numbers of arguments; pass all 8 argument registers
+// through untouched so none of them is lost (a 6-argument version crashed SpringBoard).
+typedef uintptr_t (*MRSendFn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 static MRSendFn orig_mrSend[4];
-static uintptr_t MRSendCheck(int i, uint32_t cmd, uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d, uintptr_t e) {
-    if (cmd == 1 || cmd == 2 || cmd == 3) gUserPausedAt = CFAbsoluteTimeGetCurrent();   // pause, play/pause, stop
-    return orig_mrSend[i](cmd, a, b, c, d, e);
-}
-static uintptr_t new_mrSend0(uint32_t c, uintptr_t a, uintptr_t b, uintptr_t x, uintptr_t d, uintptr_t e) { return MRSendCheck(0, c, a, b, x, d, e); }
-static uintptr_t new_mrSend1(uint32_t c, uintptr_t a, uintptr_t b, uintptr_t x, uintptr_t d, uintptr_t e) { return MRSendCheck(1, c, a, b, x, d, e); }
-static uintptr_t new_mrSend2(uint32_t c, uintptr_t a, uintptr_t b, uintptr_t x, uintptr_t d, uintptr_t e) { return MRSendCheck(2, c, a, b, x, d, e); }
-static uintptr_t new_mrSend3(uint32_t c, uintptr_t a, uintptr_t b, uintptr_t x, uintptr_t d, uintptr_t e) { return MRSendCheck(3, c, a, b, x, d, e); }
+#define MRSEND(i) static uintptr_t new_mrSend##i(uintptr_t c, uintptr_t a, uintptr_t b, uintptr_t x, uintptr_t d, uintptr_t e, uintptr_t f, uintptr_t g) { \
+    uint32_t cmd = (uint32_t)c; if (cmd == 1 || cmd == 2 || cmd == 3) gUserPausedAt = CFAbsoluteTimeGetCurrent(); \
+    return orig_mrSend[i](c, a, b, x, d, e, f, g); }
+MRSEND(0) MRSEND(1) MRSEND(2) MRSEND(3)
 static void HookMediaCommands(void) {
     const char *names[4] = { "MRMediaRemoteSendCommand", "MRMediaRemoteSendCommandToApp", "MRMediaRemoteSendCommandToPlayer", "MRMediaRemoteSendCommandToPlayerWithResult" };
     void *news[4] = { (void *)new_mrSend0, (void *)new_mrSend1, (void *)new_mrSend2, (void *)new_mrSend3 };
