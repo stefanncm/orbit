@@ -76,6 +76,28 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
+			<string>Some ads can still stop your music. Orbit then starts it again by itself as soon as the ad is over. Not if you paused it yourself.</string>
+			<key>label</key>
+			<string>If an Ad Still Stops the Music</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.orbit/prefs.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.stefanncm.orbit</string>
+			<key>key</key>
+			<string>audioResumeAfterAds</string>
+			<key>label</key>
+			<string>Resume Music After Ads</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
 			<string>No notification sounds while music or a video is playing. Banners and vibration still come. Calls, alarms and timers still ring.</string>
 			<key>label</key>
 			<string>Notifications</string>

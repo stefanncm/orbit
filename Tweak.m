@@ -3292,6 +3292,56 @@ static void AudioPublishFront(id display) {
     gAudioFront = front; gAudioFrontState = v;
     if (v != last) { last = v; Log(@"audio: on screen %@ -> web audio %@", front ?: @"(home)", v == 2 ? @"mixed" : @"normal"); notify_post(ORB_WEBMIX_NOTIFY); WriteReport(); }
 }
+// --- Resume the music after an ad stopped it (Orbit -> Audio -> Resume Music After Ads) ---
+// Fallback for ads Orbit can't make share the audio. When the music stops while a game is on screen and
+// another app's non-mixable audio is playing (the ad), wait until that audio ends, then press Play.
+// Never after the user paused it (Control Center, Lock Screen, headphones through SpringBoard).
+static CFAbsoluteTime gUserPausedAt;
+static BOOL ResumeOn(void) { id v = gPrefs[@"audioResumeAfterAds"]; return [v respondsToSelector:@selector(boolValue)] ? [v boolValue] : YES; } // on by default
+typedef uintptr_t (*MRSendFn)(uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+static MRSendFn orig_mrSend[4];
+static uintptr_t MRSendCheck(int i, uint32_t cmd, uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d, uintptr_t e) {
+    if (cmd == 1 || cmd == 2 || cmd == 3) gUserPausedAt = CFAbsoluteTimeGetCurrent();   // pause, play/pause, stop
+    return orig_mrSend[i](cmd, a, b, c, d, e);
+}
+static uintptr_t new_mrSend0(uint32_t c, uintptr_t a, uintptr_t b, uintptr_t x, uintptr_t d, uintptr_t e) { return MRSendCheck(0, c, a, b, x, d, e); }
+static uintptr_t new_mrSend1(uint32_t c, uintptr_t a, uintptr_t b, uintptr_t x, uintptr_t d, uintptr_t e) { return MRSendCheck(1, c, a, b, x, d, e); }
+static uintptr_t new_mrSend2(uint32_t c, uintptr_t a, uintptr_t b, uintptr_t x, uintptr_t d, uintptr_t e) { return MRSendCheck(2, c, a, b, x, d, e); }
+static uintptr_t new_mrSend3(uint32_t c, uintptr_t a, uintptr_t b, uintptr_t x, uintptr_t d, uintptr_t e) { return MRSendCheck(3, c, a, b, x, d, e); }
+static void HookMediaCommands(void) {
+    const char *names[4] = { "MRMediaRemoteSendCommand", "MRMediaRemoteSendCommandToApp", "MRMediaRemoteSendCommandToPlayer", "MRMediaRemoteSendCommandToPlayerWithResult" };
+    void *news[4] = { (void *)new_mrSend0, (void *)new_mrSend1, (void *)new_mrSend2, (void *)new_mrSend3 };
+    for (int i = 0; i < 4; i++) {
+        void *f = dlsym(RTLD_DEFAULT, names[i]);
+        if (f) { MSHookFunction(f, news[i], (void **)&orig_mrSend[i]); Log(@"hooked %s (user pause)", names[i]); }
+    }
+}
+static BOOL OtherNonMixableAudio(void) {
+    id s = AudioSharedSession();
+    return [s respondsToSelector:@selector(secondaryAudioShouldBeSilencedHint)] && ((BOOL (*)(id, SEL))objc_msgSend)(s, @selector(secondaryAudioShouldBeSilencedHint));
+}
+static void AudioResumeWatch(CFAbsoluteTime stoppedAt, NSString *player, BOOL adSeen) {
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (!B(@"audioProtect") || !ResumeOn()) return;
+    if (gUserPausedAt >= stoppedAt - 2) { Log(@"audio: not resuming %@ (paused by you)", player); WriteReport(); return; }
+    if ([gAudioFront isEqualToString:player]) return;                 // you opened the player itself
+    Class mc = objc_getClass("SBMediaController");
+    id m = mc ? ((id (*)(id, SEL))objc_msgSend)(mc, @selector(sharedInstance)) : nil;
+    if ([m respondsToSelector:@selector(isPlaying)] && ((BOOL (*)(id, SEL))objc_msgSend)(m, @selector(isPlaying))) return; // already playing again
+    BOOL ad = OtherNonMixableAudio();
+    if (ad) adSeen = YES;
+    if (!adSeen && now - stoppedAt > 3) return;                         // nothing took the audio: a normal stop
+    if (now - stoppedAt > 180) { Log(@"audio: gave up resuming %@", player); WriteReport(); return; }
+    if (adSeen && !ad) {
+        Boolean (*send)(uint32_t, CFDictionaryRef) = orig_mrSend[0] ? (Boolean (*)(uint32_t, CFDictionaryRef))orig_mrSend[0] : (Boolean (*)(uint32_t, CFDictionaryRef))dlsym(RTLD_DEFAULT, "MRMediaRemoteSendCommand");
+        if (send) send(0, NULL);   // play
+        NSString *t = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle];
+        Log(@"audio %@: ad finished -> resumed %@", t, player); WriteReport();
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ AudioResumeWatch(stoppedAt, player, adSeen); });
+}
+
 // Diagnostics: note when the music stops and which app was on screen at that moment (written to Orbit-SpringBoard.txt)
 static void AudioWatchMedia(void) {
     static int was = -1; static NSString *player;
@@ -3304,6 +3354,10 @@ static void AudioWatchMedia(void) {
             NSString *t = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle];
             Log(@"audio %@: %@ %@ while %@ on screen (web audio %@)", t, player ?: @"music", now ? @"started" : @"STOPPED", gAudioFront ?: @"(home)", gAudioFrontState == 2 ? @"mixed" : @"normal");
             WriteReport();
+            if (now == 0 && gAudioFrontState == 2 && player && ResumeOn()) {
+                CFAbsoluteTime at = CFAbsoluteTimeGetCurrent(); NSString *p = player;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ AudioResumeWatch(at, p, NO); });
+            }
         }
         was = now;
     } else was = -1;
@@ -3332,6 +3386,7 @@ static void AudioListenExt(void) {
 }
 static void InitAudioSpringBoard(void) {
     AudioListenExt();
+    HookMediaCommands();
     dispatch_async(dispatch_get_main_queue(), ^{ AudioWatchMedia(); });
     Hook("SBNCSoundController", @selector(playSoundForNotificationRequest:presentingDestination:), (IMP)new_ncPlaySound, (IMP *)&orig_ncPlaySound);
 }
