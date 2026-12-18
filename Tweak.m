@@ -2986,10 +2986,17 @@ static void AudioAdjust(NSString * __strong *cat, NSString *mode, NSUInteger *op
     else if (opts && ([*cat isEqualToString:@"AVAudioSessionCategoryPlayback"] || [*cat isEqualToString:@"AVAudioSessionCategoryMultiRoute"] || [*cat isEqualToString:@"AVAudioSessionCategoryPlayAndRecord"])) *opts |= 1; // MixWithOthers
     if (![before isEqualToString:*cat] || (opts && beforeOpts != *opts)) ALog(@"audio: %@ (opts %lu) -> %@ (opts %lu)", before, (unsigned long)beforeOpts, *cat, (unsigned long)(opts ? *opts : 0));
 }
+static void AudioFixSession(id s, NSString *why);
+static id AudioSharedSession(void) { Class as = objc_getClass("AVAudioSession"); return as ? ((id (*)(id, SEL))objc_msgSend)(as, @selector(sharedInstance)) : nil; }
+static void AudioLogSet(NSString *cat, NSString *mode, NSUInteger o) {
+    if (AudioActive()) ALog(@"audio: app sets %@%@%@ opts %lu", [cat stringByReplacingOccurrencesOfString:@"AVAudioSessionCategory" withString:@""],
+                            mode ? @" / " : @"", mode ? [mode stringByReplacingOccurrencesOfString:@"AVAudioSessionMode" withString:@""] : @"", (unsigned long)o);
+}
 // setCategory:error: has no options, so Playback goes through the options variant
 static BOOL (*orig_asSetCat)(id, SEL, NSString *, NSError **);
 static BOOL (*orig_asSetCatOpts)(id, SEL, NSString *, NSUInteger, NSError **);
 static BOOL new_asSetCat(id self, SEL _cmd, NSString *cat, NSError **err) {
+    AudioLogSet(cat, nil, 0);
     if (AudioActive() && ([cat isEqualToString:@"AVAudioSessionCategoryPlayback"] || [cat isEqualToString:@"AVAudioSessionCategoryMultiRoute"] || [cat isEqualToString:@"AVAudioSessionCategoryPlayAndRecord"]) && orig_asSetCatOpts) {
         NSUInteger o = 0; AudioAdjust(&cat, nil, &o);
         return orig_asSetCatOpts(self, @selector(setCategory:withOptions:error:), cat, o, err);
@@ -2998,16 +3005,19 @@ static BOOL new_asSetCat(id self, SEL _cmd, NSString *cat, NSError **err) {
     return orig_asSetCat(self, _cmd, cat, err);
 }
 static BOOL new_asSetCatOpts(id self, SEL _cmd, NSString *cat, NSUInteger o, NSError **err) {
+    AudioLogSet(cat, nil, o);
     AudioAdjust(&cat, nil, &o);
     return orig_asSetCatOpts(self, _cmd, cat, o, err);
 }
 static BOOL (*orig_asSetCatMode)(id, SEL, NSString *, NSString *, NSUInteger, NSError **);
 static BOOL new_asSetCatMode(id self, SEL _cmd, NSString *cat, NSString *mode, NSUInteger o, NSError **err) {
+    AudioLogSet(cat, mode, o);
     AudioAdjust(&cat, mode, &o);
     return orig_asSetCatMode(self, _cmd, cat, mode, o, err);
 }
 static BOOL (*orig_asSetCatPolicy)(id, SEL, NSString *, NSString *, NSUInteger, NSUInteger, NSError **);
 static BOOL new_asSetCatPolicy(id self, SEL _cmd, NSString *cat, NSString *mode, NSUInteger policy, NSUInteger o, NSError **err) {
+    AudioLogSet(cat, mode, o);
     AudioAdjust(&cat, mode, &o);
     return orig_asSetCatPolicy(self, _cmd, cat, mode, policy, o, err);
 }
@@ -3099,11 +3109,11 @@ static void new_aapSetVolume(id self, SEL _cmd, float v) {
     orig_aapSetVolume(self, _cmd, v * gAudioGain);
 }
 static void (*orig_avpSetRate)(id, SEL, float);
-static void new_avpSetRate(id self, SEL _cmd, float r) { if (r != 0) AudioTrack(self); orig_avpSetRate(self, _cmd, r); }
+static void new_avpSetRate(id self, SEL _cmd, float r) { if (r != 0) { AudioFixSession(AudioSharedSession(), @"video start"); AudioTrack(self); } orig_avpSetRate(self, _cmd, r); }
 static void (*orig_avpPlay)(id, SEL);
-static void new_avpPlay(id self, SEL _cmd) { AudioTrack(self); orig_avpPlay(self, _cmd); }
+static void new_avpPlay(id self, SEL _cmd) { AudioFixSession(AudioSharedSession(), @"video play"); AudioTrack(self); orig_avpPlay(self, _cmd); }
 static BOOL (*orig_aapPlay)(id, SEL);
-static BOOL new_aapPlay(id self, SEL _cmd) { AudioTrack(self); return orig_aapPlay(self, _cmd); }
+static BOOL new_aapPlay(id self, SEL _cmd) { AudioFixSession(AudioSharedSession(), @"sound play"); AudioTrack(self); return orig_aapPlay(self, _cmd); }
 // Web ads (WKWebView): their sound is played by a separate WebKit process that Orbit can't change, and
 // WebKit stops other audio for any audible video. A muted page plays as "ambient", so while the music
 // plays, web views in this app are muted (they get their sound back when the music stops).
@@ -3137,6 +3147,7 @@ static void AudioTick(void) {
         if ([session respondsToSelector:@selector(secondaryAudioShouldBeSilencedHint)] && ((BOOL (*)(id, SEL))objc_msgSend)(session, @selector(secondaryAudioShouldBeSilencedHint)))
             other = YES;
     }
+    if (AudioActive() && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground) AudioFixSession(AudioSharedSession(), @"check");
     if (other && pct < 99.5f) g = pct / 100.0f;
     if (other != gAudioOtherPlaying) {
         gAudioOtherPlaying = other;
@@ -3165,7 +3176,7 @@ static void AudioFixSession(id s, NSString *why) {
 }
 static BOOL (*orig_asSetActiveOpts)(id, SEL, BOOL, NSUInteger, NSError **);
 static BOOL new_asSetActiveOpts(id self, SEL _cmd, BOOL active, NSUInteger o, NSError **err) {
-    if (active) AudioFixSession(self, @"activation");
+    if (active) { if (AudioActive()) ALog(@"audio: app activates its audio (opts %lu)", (unsigned long)o); AudioFixSession(self, @"activation"); }
     return orig_asSetActiveOpts(self, _cmd, active, o, err);
 }
 static BOOL (*orig_asSetActive)(id, SEL, BOOL, NSError **);
