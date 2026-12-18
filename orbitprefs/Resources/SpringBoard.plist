@@ -55,8 +55,6 @@
 			<string>Off hides the whole dock, icons included. Respring after changing.</string>
 			<key>label</key>
 			<string>Dock</string>
-			<key>orbHideOnIPad</key>
-			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -69,8 +67,6 @@
 			<string>com.stefanncm.orbit</string>
 			<key>key</key>
 			<string>dockStyle</string>
-			<key>orbHideOnIPad</key>
-			<true/>
 			<key>validTitles</key>
 			<array>
 				<string>Default</string>

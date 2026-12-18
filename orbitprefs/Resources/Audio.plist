@@ -30,32 +30,31 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Mix: the game or ad plays its sound together with your music.
-Mute: the game or ad is silent while your music plays, and gets its sound back when the music stops.</string>
+			<string>Games and ads always play along with your music instead of stopping it. This sets how loud they are while your music or video plays, from 0% (silent) to 100% (normal). They go back to normal as soon as the music stops. If ads stop loading at 0%, use 1% or more.</string>
 			<key>label</key>
-			<string>Other Apps' Sound</string>
+			<string>Volume of Games &amp; Ads While Music Plays</string>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
 			<string>com.stefanncm.orbit/prefs.changed</string>
 			<key>cell</key>
-			<string>PSSegmentCell</string>
+			<string>PSSliderCell</string>
 			<key>default</key>
-			<integer>0</integer>
+			<integer>100</integer>
 			<key>defaults</key>
 			<string>com.stefanncm.orbit</string>
+			<key>isSegmented</key>
+			<true/>
 			<key>key</key>
-			<string>audioOthersMode</string>
-			<key>validTitles</key>
-			<array>
-				<string>Mix</string>
-				<string>Mute</string>
-			</array>
-			<key>validValues</key>
-			<array>
-				<integer>0</integer>
-				<integer>1</integer>
-			</array>
+			<string>audioOthersVolume</string>
+			<key>max</key>
+			<integer>100</integer>
+			<key>min</key>
+			<integer>0</integer>
+			<key>segmentCount</key>
+			<integer>100</integer>
+			<key>showValue</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>cell</key>

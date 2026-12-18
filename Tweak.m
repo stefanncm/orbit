@@ -1152,6 +1152,71 @@ static void new_Dock_layout(UIView *self, SEL _cmd) {
     blur.layer.cornerRadius = radius > 0 ? radius : 34;
 }
 
+// --- iPad floating dock (SBFloatingDockView): same styles. Its background is a material view somewhere
+// inside the dock (the platter), next to the icon lists, so find it instead of assuming the layout.
+static BOOL DockViewHasIcons(UIView *v, int depth) {
+    if (IsDockIconContent(v)) return YES;
+    if (depth > 6) return NO;
+    for (UIView *sv in v.subviews) if (DockViewHasIcons(sv, depth + 1)) return YES;
+    return NO;
+}
+static BOOL IsDockMaterial(UIView *v) {
+    NSString *n = NSStringFromClass(v.class);
+    return [n containsString:@"MTMaterialView"] || [n containsString:@"BackdropView"] || [v isKindOfClass:UIVisualEffectView.class];
+}
+static void FloatingDockStyle(UIView *v, NSInteger style, int depth) {
+    if (depth > 6 || v.tag == Orb_DOCK_BLUR_TAG) return;
+    for (UIView *sv in [v.subviews copy]) {
+        if (sv.tag == Orb_DOCK_BLUR_TAG) {   // our blur: keep it only for Dark/Light, matching the platter
+            if (style != 1 && style != 2) [sv removeFromSuperview];
+            continue;
+        }
+        if (IsDockMaterial(sv) && !DockViewHasIcons(sv, 0)) {
+            if (style <= 0) {
+                if (objc_getAssociatedObject(sv, kDockHiddenByUs)) { sv.hidden = NO; sv.alpha = 1; objc_setAssociatedObject(sv, kDockHiddenByUs, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+                continue;
+            }
+            DockHideLayer(sv);
+            if (style == 1 || style == 2) {
+                UIBlurEffectStyle bs = style == 1 ? UIBlurEffectStyleSystemMaterialDark : UIBlurEffectStyleSystemMaterialLight;
+                UIVisualEffectView *blur = nil;
+                for (UIView *x in v.subviews) if (x.tag == Orb_DOCK_BLUR_TAG) { blur = (UIVisualEffectView *)x; break; }
+                if (!blur) {
+                    blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:bs]];
+                    blur.tag = Orb_DOCK_BLUR_TAG;
+                    blur.userInteractionEnabled = NO;
+                    blur.clipsToBounds = YES;
+                    blur.layer.cornerCurve = kCACornerCurveContinuous;
+                    [v insertSubview:blur belowSubview:sv];
+                }
+                if ([objc_getAssociatedObject(blur, kExactTimeKey) integerValue] != style) {
+                    blur.effect = [UIBlurEffect effectWithStyle:bs];
+                    objc_setAssociatedObject(blur, kExactTimeKey, @(style), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                blur.frame = sv.frame;
+                blur.layer.cornerRadius = sv.layer.cornerRadius > 0 ? sv.layer.cornerRadius : 26;
+            }
+            continue;
+        }
+        if (!IsDockIconContent(sv)) FloatingDockStyle(sv, style, depth + 1);
+    }
+}
+static void (*orig_FloatingDock_layout)(UIView *, SEL);
+static void new_FloatingDock_layout(UIView *self, SEL _cmd) {
+    orig_FloatingDock_layout(self, _cmd);
+    NSInteger style = [gPrefs[@"dockStyle"] integerValue];
+    if (style == 4) { Hide(self); if (self.userInteractionEnabled) self.userInteractionEnabled = NO; return; }
+    if (!self.userInteractionEnabled) self.userInteractionEnabled = YES;
+    if (self.alpha == 0) self.alpha = 1;
+    FloatingDockStyle(self, style, 0);
+}
+static void (*orig_FloatingPlatter_layout)(UIView *, SEL);
+static void new_FloatingPlatter_layout(UIView *self, SEL _cmd) {
+    orig_FloatingPlatter_layout(self, _cmd);
+    NSInteger style = [gPrefs[@"dockStyle"] integerValue];
+    if (style != 4) FloatingDockStyle(self, style, 0);
+}
+
 // --- Screenshot sound ---
 // Charging chime: SpringBoard decides to play it in one of these (names vary by iOS version);
 // the sound itself (1106) is also blocked in IsShutter as a fallback.
@@ -1428,6 +1493,10 @@ static void InitSpringBoardSection(void) {
     Hook("SBDockView", @selector(layoutSubviews), (IMP)new_Dock_layout, (IMP *)&orig_Dock_layout);
     Hook("SBDockView", @selector(setAlpha:), (IMP)new_Dock_setAlpha, (IMP *)&orig_Dock_setAlpha);
     Hook("SBDockView", @selector(setBackgroundAlpha:), (IMP)new_Dock_setBackgroundAlpha, (IMP *)&orig_Dock_setBackgroundAlpha);
+    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {   // iPad floating dock
+        Hook("SBFloatingDockView", @selector(layoutSubviews), (IMP)new_FloatingDock_layout, (IMP *)&orig_FloatingDock_layout);
+        Hook("SBFloatingDockPlatterView", @selector(layoutSubviews), (IMP)new_FloatingPlatter_layout, (IMP *)&orig_FloatingPlatter_layout);
+    }
     Hook("CSHomeAffordanceView", @selector(layoutSubviews), (IMP)new_Affordance_layout, (IMP *)&orig_Affordance_layout);
     Hook("CSHomeAffordanceView", @selector(setAlpha:), (IMP)new_Affordance_setAlpha, (IMP *)&orig_Affordance_setAlpha);
     Hook("SBHomeGrabberView", @selector(layoutSubviews), (IMP)new_Grabber_layout, (IMP *)&orig_Grabber_layout);
@@ -2886,7 +2955,12 @@ static BOOL AudioIsPlayerApp(void) {
     return gAudioBid && [players containsObject:gAudioBid];
 }
 static BOOL AudioActive(void) { return B(@"audioProtect") && !AudioIsPlayerApp(); }
-static BOOL AudioMuteMode(void) { id v = gPrefs[@"audioOthersMode"]; return AudioActive() && [v respondsToSelector:@selector(intValue)] && [v intValue] == 1; }
+// 0-100: how loud other apps are while the music plays (100 = normal, just mixed)
+static float AudioOthersVolume(void) {
+    if (!AudioActive()) return 100;
+    id v = gPrefs[@"audioOthersVolume"];
+    return [v respondsToSelector:@selector(floatValue)] ? MAX(0, MIN(100, [v floatValue])) : 100;
+}
 
 // Calls, voice chat and recording keep their normal behaviour.
 static void AudioAdjust(NSString * __strong *cat, NSString *mode, NSUInteger *opts) {
@@ -2924,17 +2998,34 @@ static BOOL new_asSetCatPolicy(id self, SEL _cmd, NSString *cat, NSString *mode,
     return orig_asSetCatPolicy(self, _cmd, cat, mode, policy, o, err);
 }
 
-// --- Mute mode: silence this app's sound while another app is playing ---
-static volatile BOOL gAudioMuteNow;
-// Low-level audio (games, Unity, FMOD): wrap the render callback and zero what it produces.
-typedef struct { AURenderCallback proc; void *refCon; } OrbRenderWrap;
+// --- Volume of other apps while the music plays (Orbit -> Audio -> slider, 0-100 %) ---
+// Applied only while another app (the music) is playing; back to full volume when it stops.
+static volatile float gAudioGain = 1.0f;
+// Low-level audio (games, Unity, FMOD): wrap the render callback and scale what it produces.
+typedef struct { AURenderCallback proc; void *refCon; AudioUnit unit; AudioUnitScope scope; AudioUnitElement el; AudioStreamBasicDescription fmt; int fmtAge; } OrbRenderWrap;
+static void OrbScale(OrbRenderWrap *w, AudioBufferList *io, float g, AudioUnitRenderActionFlags *flags) {
+    if (w->fmtAge-- <= 0) {   // read the sample format now and then (it can change when the route changes)
+        UInt32 sz = sizeof(w->fmt);
+        if (AudioUnitGetProperty(w->unit, kAudioUnitProperty_StreamFormat, w->scope, w->el, &w->fmt, &sz) != noErr) memset(&w->fmt, 0, sizeof(w->fmt));
+        w->fmtAge = 500;
+    }
+    UInt32 bits = w->fmt.mBitsPerChannel, fl = w->fmt.mFormatFlags;
+    for (UInt32 i = 0; i < io->mNumberBuffers; i++) {
+        void *d = io->mBuffers[i].mData; UInt32 n = io->mBuffers[i].mDataByteSize;
+        if (!d) continue;
+        if (g <= 0.0001f) { memset(d, 0, n); continue; }
+        if ((fl & kAudioFormatFlagIsFloat) && bits == 32) { float *f = d; for (UInt32 k = 0; k < n / 4; k++) f[k] *= g; }
+        else if (bits == 16) { SInt16 *x = d; for (UInt32 k = 0; k < n / 2; k++) x[k] = (SInt16)(x[k] * g); }
+        else if (bits == 32) { SInt32 *x = d; for (UInt32 k = 0; k < n / 4; k++) x[k] = (SInt32)((double)x[k] * g); }
+        // unknown format: leave it as it is rather than make noise
+    }
+    if (g <= 0.0001f && flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
+}
 static OSStatus OrbRender(void *refCon, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts, UInt32 bus, UInt32 frames, AudioBufferList *io) {
     OrbRenderWrap *w = (OrbRenderWrap *)refCon;
     OSStatus r = w->proc(w->refCon, flags, ts, bus, frames, io);
-    if (gAudioMuteNow && io) {
-        for (UInt32 i = 0; i < io->mNumberBuffers; i++) if (io->mBuffers[i].mData) memset(io->mBuffers[i].mData, 0, io->mBuffers[i].mDataByteSize);
-        if (flags) *flags |= kAudioUnitRenderAction_OutputIsSilence;
-    }
+    float g = gAudioGain;
+    if (g < 0.999f && io) OrbScale(w, io, g, flags);
     return r;
 }
 static OSStatus (*orig_AUSetProperty)(AudioUnit, AudioUnitPropertyID, AudioUnitScope, AudioUnitElement, const void *, UInt32);
@@ -2942,62 +3033,65 @@ static OSStatus new_AUSetProperty(AudioUnit unit, AudioUnitPropertyID pid, Audio
     if (pid == kAudioUnitProperty_SetRenderCallback && data && size >= sizeof(AURenderCallbackStruct) && AudioActive()) {
         const AURenderCallbackStruct *cb = data;
         if (cb->inputProc && cb->inputProc != OrbRender) {
-            OrbRenderWrap *w = malloc(sizeof(OrbRenderWrap)); // kept for the life of the unit
+            OrbRenderWrap *w = calloc(1, sizeof(OrbRenderWrap)); // kept for the life of the unit
             w->proc = cb->inputProc; w->refCon = cb->inputProcRefCon;
+            w->unit = unit; w->scope = scope; w->el = el;
             AURenderCallbackStruct wrapped = { OrbRender, w };
             return orig_AUSetProperty(unit, pid, scope, el, &wrapped, sizeof(wrapped));
         }
     }
     return orig_AUSetProperty(unit, pid, scope, el, data, size);
 }
-// AVPlayer (videos, most ads) and AVAudioPlayer: remember them and mute them while needed.
+// AVPlayer (videos, most ads) and AVAudioPlayer: their volume becomes the app's own volume x the slider.
 static NSHashTable *gAudioPlayers;
-static const void *kOrbMutedByUs = &kOrbMutedByUs, *kOrbSavedVolume = &kOrbSavedVolume;
-static void AudioTrack(id p) { if (!AudioActive()) return; if (!gAudioPlayers) gAudioPlayers = [NSHashTable weakObjectsHashTable]; [gAudioPlayers addObject:p]; }
+static const void *kOrbWantVolume = &kOrbWantVolume;
+static void (*orig_avpSetVolume)(id, SEL, float);
+static void (*orig_aapSetVolume)(id, SEL, float);
+static void AudioSetScaled(id p) {
+    NSNumber *want = objc_getAssociatedObject(p, kOrbWantVolume);
+    if (!want) return;
+    float v = want.floatValue * gAudioGain;
+    if (orig_avpSetVolume && [p isKindOfClass:objc_getClass("AVPlayer")]) orig_avpSetVolume(p, @selector(setVolume:), v);
+    else if (orig_aapSetVolume && [p isKindOfClass:objc_getClass("AVAudioPlayer")]) orig_aapSetVolume(p, @selector(setVolume:), v);
+}
+static void AudioTrack(id p) {
+    if (!AudioActive()) return;
+    if (!gAudioPlayers) gAudioPlayers = [NSHashTable weakObjectsHashTable];
+    if (!objc_getAssociatedObject(p, kOrbWantVolume))   // first time: what the app itself asked for
+        objc_setAssociatedObject(p, kOrbWantVolume, [p valueForKey:@"volume"] ?: @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [gAudioPlayers addObject:p];
+    if (gAudioGain < 0.999f) AudioSetScaled(p);
+}
+static void new_avpSetVolume(id self, SEL _cmd, float v) {
+    objc_setAssociatedObject(self, kOrbWantVolume, @(v), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    orig_avpSetVolume(self, _cmd, v * gAudioGain);
+}
+static void new_aapSetVolume(id self, SEL _cmd, float v) {
+    objc_setAssociatedObject(self, kOrbWantVolume, @(v), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    orig_aapSetVolume(self, _cmd, v * gAudioGain);
+}
 static void (*orig_avpSetRate)(id, SEL, float);
 static void new_avpSetRate(id self, SEL _cmd, float r) { if (r != 0) AudioTrack(self); orig_avpSetRate(self, _cmd, r); }
 static void (*orig_avpPlay)(id, SEL);
 static void new_avpPlay(id self, SEL _cmd) { AudioTrack(self); orig_avpPlay(self, _cmd); }
 static BOOL (*orig_aapPlay)(id, SEL);
 static BOOL new_aapPlay(id self, SEL _cmd) { AudioTrack(self); return orig_aapPlay(self, _cmd); }
-static void (*orig_aapSetVolume)(id, SEL, float);
-static void new_aapSetVolume(id self, SEL _cmd, float v) {
-    if ([objc_getAssociatedObject(self, kOrbMutedByUs) boolValue]) { objc_setAssociatedObject(self, kOrbSavedVolume, @(v), OBJC_ASSOCIATION_RETAIN_NONATOMIC); return; }
-    orig_aapSetVolume(self, _cmd, v);
-}
-static void AudioApplyMute(void) {
-    BOOL mute = gAudioMuteNow;
-    Class avp = objc_getClass("AVPlayer"), aap = objc_getClass("AVAudioPlayer");
-    for (id p in gAudioPlayers.allObjects) {
-        BOOL ours = [objc_getAssociatedObject(p, kOrbMutedByUs) boolValue];
-        if (avp && [p isKindOfClass:avp]) {
-            if (mute && !ours && ![[p valueForKey:@"muted"] boolValue]) { [p setValue:@YES forKey:@"muted"]; objc_setAssociatedObject(p, kOrbMutedByUs, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-            else if (!mute && ours) { [p setValue:@NO forKey:@"muted"]; objc_setAssociatedObject(p, kOrbMutedByUs, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
-        } else if (aap && [p isKindOfClass:aap] && orig_aapSetVolume) {
-            if (mute && !ours) {
-                objc_setAssociatedObject(p, kOrbSavedVolume, [p valueForKey:@"volume"], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                objc_setAssociatedObject(p, kOrbMutedByUs, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                orig_aapSetVolume(p, @selector(setVolume:), 0);
-            } else if (!mute && ours) {
-                objc_setAssociatedObject(p, kOrbMutedByUs, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                orig_aapSetVolume(p, @selector(setVolume:), [(objc_getAssociatedObject(p, kOrbSavedVolume) ?: @1) floatValue]);
-            }
-        }
-    }
-}
-// Once a second while the app is open: is another app (the music) playing?
+// Twice a second while the app is open: is another app (the music) playing?
 static void AudioTick(void) {
-    BOOL want = NO;
-    if (AudioMuteMode() && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground) {
+    float g = 1.0f;
+    float pct = AudioOthersVolume();
+    if (pct < 99.5f && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground) {
         Class as = objc_getClass("AVAudioSession");
         id session = as ? ((id (*)(id, SEL))objc_msgSend)(as, @selector(sharedInstance)) : nil;
-        if ([session respondsToSelector:@selector(secondaryAudioShouldBeSilencedHint)])
-            want = ((BOOL (*)(id, SEL))objc_msgSend)(session, @selector(secondaryAudioShouldBeSilencedHint));
+        if ([session respondsToSelector:@selector(secondaryAudioShouldBeSilencedHint)] && ((BOOL (*)(id, SEL))objc_msgSend)(session, @selector(secondaryAudioShouldBeSilencedHint)))
+            g = pct / 100.0f;
     }
-    if (want != gAudioMuteNow) ALog(@"audio: %@ this app while other audio plays", want ? @"muting" : @"unmuting");
-    gAudioMuteNow = want;
-    AudioApplyMute();
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ AudioTick(); });
+    if (fabsf(g - gAudioGain) > 0.001f) {
+        ALog(@"audio: this app's volume %d%%%@", (int)lroundf(g * 100), g < 0.999f ? @" while other audio plays" : @"");
+        gAudioGain = g;
+        for (id p in gAudioPlayers.allObjects) AudioSetScaled(p);
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ AudioTick(); });
 }
 
 // Safety net: right before the app's audio starts, make sure the session can't stop other audio,
@@ -3061,6 +3155,7 @@ static void TryHookAudio(void) {
         player = YES;
         Hook("AVPlayer", @selector(setRate:), (IMP)new_avpSetRate, (IMP *)&orig_avpSetRate);
         Hook("AVPlayer", @selector(play), (IMP)new_avpPlay, (IMP *)&orig_avpPlay);
+        Hook("AVPlayer", @selector(setVolume:), (IMP)new_avpSetVolume, (IMP *)&orig_avpSetVolume);
     }
     if (!audioPlayer && objc_getClass("AVAudioPlayer")) {
         audioPlayer = YES;
@@ -3083,7 +3178,7 @@ static void InitAudio(NSString *bid) {
     MSHookFunction((void *)AudioUnitSetProperty, (void *)new_AUSetProperty, (void **)&orig_AUSetProperty);
     void *asp = dlsym(RTLD_DEFAULT, "AudioSessionSetProperty");
     if (asp) MSHookFunction(asp, (void *)new_ASSetProperty, (void **)&orig_ASSetProperty);
-    ALog(@"audio: Orbit %@ active in %@ (mode %@)", @ORBIT_VERSION, bid, AudioMuteMode() ? @"Mute" : @"Mix");
+    ALog(@"audio: Orbit %@ active in %@ (others at %d%% while music plays)", @ORBIT_VERSION, bid, (int)lroundf(AudioOthersVolume()));
     TryHookAudio();
     _dyld_register_func_for_add_image(AudioImageAdded);
     dispatch_async(dispatch_get_main_queue(), ^{ AudioTick(); });
