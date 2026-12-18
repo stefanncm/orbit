@@ -2969,6 +2969,12 @@ static BOOL WebMixWanted(void) {
     return v == 2;
 }
 static BOOL AudioActive(void) { return gAudioWebKit ? WebMixWanted() : (B(@"audioProtect") && !AudioIsPlayerApp()); }
+// event: 0 Orbit loaded, 1 audio set up, 2 Orbit made it mix, 3 audio started
+static NSString *gAudioExtKind;
+static void AudioExtEvent(int event) {
+    if (!gAudioWebKit || !gAudioExtKind) return;
+    notify_post([NSString stringWithFormat:@"com.stefanncm.orbit.ext.%@.%d", gAudioExtKind, event].UTF8String);
+}
 // 0-100: how loud other apps are while the music plays (100 = normal, just mixed)
 static float AudioOthersVolume(void) {
     if (!AudioActive()) return 100;
@@ -2983,12 +2989,13 @@ static void AudioAdjust(NSString * __strong *cat, NSString *mode, NSUInteger *op
     if ([mode isEqualToString:@"AVAudioSessionModeVoiceChat"] || [mode isEqualToString:@"AVAudioSessionModeVideoChat"]) return; // real calls
     NSString *before = *cat; NSUInteger beforeOpts = opts ? *opts : 0;
     if ([*cat isEqualToString:@"AVAudioSessionCategorySoloAmbient"]) *cat = @"AVAudioSessionCategoryAmbient";
-    else if (opts && ([*cat isEqualToString:@"AVAudioSessionCategoryPlayback"] || [*cat isEqualToString:@"AVAudioSessionCategoryMultiRoute"] || [*cat isEqualToString:@"AVAudioSessionCategoryPlayAndRecord"])) *opts |= 1; // MixWithOthers
+    else if (opts && ![*cat isEqualToString:@"AVAudioSessionCategoryAmbient"]) *opts |= 1; // MixWithOthers (Playback, PlayAndRecord, MultiRoute and anything else)
     if (![before isEqualToString:*cat] || (opts && beforeOpts != *opts)) ALog(@"audio: %@ (opts %lu) -> %@ (opts %lu)", before, (unsigned long)beforeOpts, *cat, (unsigned long)(opts ? *opts : 0));
 }
 static void AudioFixSession(id s, NSString *why);
 static id AudioSharedSession(void) { Class as = objc_getClass("AVAudioSession"); return as ? ((id (*)(id, SEL))objc_msgSend)(as, @selector(sharedInstance)) : nil; }
 static void AudioLogSet(NSString *cat, NSString *mode, NSUInteger o) {
+    AudioExtEvent(1);
     if (AudioActive()) ALog(@"audio: app sets %@%@%@ opts %lu", [cat stringByReplacingOccurrencesOfString:@"AVAudioSessionCategory" withString:@""],
                             mode ? @" / " : @"", mode ? [mode stringByReplacingOccurrencesOfString:@"AVAudioSessionMode" withString:@""] : @"", (unsigned long)o);
 }
@@ -2997,7 +3004,7 @@ static BOOL (*orig_asSetCat)(id, SEL, NSString *, NSError **);
 static BOOL (*orig_asSetCatOpts)(id, SEL, NSString *, NSUInteger, NSError **);
 static BOOL new_asSetCat(id self, SEL _cmd, NSString *cat, NSError **err) {
     AudioLogSet(cat, nil, 0);
-    if (AudioActive() && ([cat isEqualToString:@"AVAudioSessionCategoryPlayback"] || [cat isEqualToString:@"AVAudioSessionCategoryMultiRoute"] || [cat isEqualToString:@"AVAudioSessionCategoryPlayAndRecord"]) && orig_asSetCatOpts) {
+    if (AudioActive() && cat && ![cat isEqualToString:@"AVAudioSessionCategoryAmbient"] && ![cat isEqualToString:@"AVAudioSessionCategorySoloAmbient"] && ![cat isEqualToString:@"AVAudioSessionCategoryRecord"] && orig_asSetCatOpts) {
         NSUInteger o = 0; AudioAdjust(&cat, nil, &o);
         return orig_asSetCatOpts(self, @selector(setCategory:withOptions:error:), cat, o, err);
     }
@@ -3172,11 +3179,12 @@ static void AudioFixSession(id s, NSString *why) {
     AudioAdjust(&cat2, mode, &o2);
     if ([cat2 isEqualToString:cat] && o2 == o) return;
     ALog(@"audio: %@ fixed the session (%@ %@ opts %lu)", why, cat, mode, (unsigned long)o);
+    AudioExtEvent(2);
     orig_asSetCatMode(s, @selector(setCategory:mode:options:error:), cat2, mode ?: @"AVAudioSessionModeDefault", o2, NULL);
 }
 static BOOL (*orig_asSetActiveOpts)(id, SEL, BOOL, NSUInteger, NSError **);
 static BOOL new_asSetActiveOpts(id self, SEL _cmd, BOOL active, NSUInteger o, NSError **err) {
-    if (active) { if (AudioActive()) ALog(@"audio: app activates its audio (opts %lu)", (unsigned long)o); AudioFixSession(self, @"activation"); }
+    if (active) { AudioExtEvent(3); if (AudioActive()) ALog(@"audio: app activates its audio (opts %lu)", (unsigned long)o); AudioFixSession(self, @"activation"); }
     return orig_asSetActiveOpts(self, _cmd, active, o, err);
 }
 static BOOL (*orig_asSetActive)(id, SEL, BOOL, NSError **);
@@ -3301,12 +3309,29 @@ static void AudioWatchMedia(void) {
     } else was = -1;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ AudioWatchMedia(); });
 }
-static void InitAudioWebKit(void) {
+static void InitAudioWebKit(NSString *bid) {
     gAudioWebKit = YES;
+    gAudioExtKind = [bid isEqualToString:@"com.apple.ios.StoreKitUIService"] ? @"StoreKit" : [bid stringByReplacingOccurrencesOfString:@"com.apple.WebKit." withString:@""];
+    AudioExtEvent(0);
     TryHookAudio();   // only the audio session part matters here; it follows WebMixWanted()
     _dyld_register_func_for_add_image(AudioImageAdded);
 }
+static void AudioListenExt(void) {
+    NSArray *what = @[@"Orbit loaded", @"sets its audio", @"Orbit made it mix", @"starts audio"];
+    for (NSString *k in @[@"GPU", @"WebContent", @"StoreKit"])
+        for (int e = 0; e < 4; e++) {
+            int t;
+            NSString *msg = [NSString stringWithFormat:@"audio %@: %@", k, what[e]];
+            notify_register_dispatch([NSString stringWithFormat:@"com.stefanncm.orbit.ext.%@.%d", k, e].UTF8String, &t, dispatch_get_main_queue(), ^(int tok) {
+                if (!B(@"audioProtect")) return;
+                NSString *time = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle];
+                Log(@"%@ %@ (on screen %@)", time, msg, gAudioFront ?: @"(home)");
+                WriteReport();
+            });
+        }
+}
 static void InitAudioSpringBoard(void) {
+    AudioListenExt();
     dispatch_async(dispatch_get_main_queue(), ^{ AudioWatchMedia(); });
     Hook("SBNCSoundController", @selector(playSoundForNotificationRequest:presentingDestination:), (IMP)new_ncPlaySound, (IMP *)&orig_ncPlaySound);
 }
@@ -3371,7 +3396,7 @@ __attribute__((constructor)) static void OrbitInit(void) {
             if ([bid isEqualToString:@"com.apple.AppStore"]) InitAppStore();
             if ([bid isEqualToString:@"com.apple.mobilesafari"]) InitSafari();
             if ([bid isEqualToString:@"com.apple.Preferences"]) InitSettingsGroups();
-            if ([bid hasPrefix:@"com.apple.WebKit."] || [bid isEqualToString:@"com.apple.ios.StoreKitUIService"]) { InitAudioWebKit(); return; }   // web ads, App Store sheets
+            if ([bid hasPrefix:@"com.apple.WebKit."] || [bid isEqualToString:@"com.apple.ios.StoreKitUIService"]) { InitAudioWebKit(bid); return; }   // web ads, App Store sheets
             InitWhatsApp();
             // keep music playing: every app, but only processes that are real apps (not extensions or services)
             // only App Store apps (games, ad-supported apps): they live in /var/containers/Bundle/Application.
