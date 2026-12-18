@@ -76,7 +76,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Some ads can still stop your music. Orbit then starts it again by itself as soon as the ad is over. Not if you paused it yourself.</string>
+			<string>Some ads can still stop your music. Orbit then starts it again by itself as soon as the ad is over. Only when an ad appeared right as the music stopped, so music you pause yourself stays paused.</string>
 			<key>label</key>
 			<string>If an Ad Still Stops the Music</string>
 		</dict>

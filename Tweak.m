@@ -3301,22 +3301,9 @@ static void AudioPublishFront(id display) {
 // Never after the user paused it (Control Center, Lock Screen, headphones through SpringBoard).
 static CFAbsoluteTime gUserPausedAt;
 static BOOL ResumeOn(void) { id v = gPrefs[@"audioResumeAfterAds"]; return [v respondsToSelector:@selector(boolValue)] ? [v boolValue] : YES; } // on by default
-// The MediaRemote send functions take different numbers of arguments; pass all 8 argument registers
-// through untouched so none of them is lost (a 6-argument version crashed SpringBoard).
-typedef uintptr_t (*MRSendFn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
-static MRSendFn orig_mrSend[4];
-#define MRSEND(i) static uintptr_t new_mrSend##i(uintptr_t c, uintptr_t a, uintptr_t b, uintptr_t x, uintptr_t d, uintptr_t e, uintptr_t f, uintptr_t g) { \
-    uint32_t cmd = (uint32_t)c; if (cmd == 1 || cmd == 2 || cmd == 3) gUserPausedAt = CFAbsoluteTimeGetCurrent(); \
-    return orig_mrSend[i](c, a, b, x, d, e, f, g); }
-MRSEND(0) MRSEND(1) MRSEND(2) MRSEND(3)
-static void HookMediaCommands(void) {
-    const char *names[4] = { "MRMediaRemoteSendCommand", "MRMediaRemoteSendCommandToApp", "MRMediaRemoteSendCommandToPlayer", "MRMediaRemoteSendCommandToPlayerWithResult" };
-    void *news[4] = { (void *)new_mrSend0, (void *)new_mrSend1, (void *)new_mrSend2, (void *)new_mrSend3 };
-    for (int i = 0; i < 4; i++) {
-        void *f = dlsym(RTLD_DEFAULT, names[i]);
-        if (f) { MSHookFunction(f, news[i], (void **)&orig_mrSend[i]); Log(@"hooked %s (user pause)", names[i]); }
-    }
-}
+// MediaRemote's send functions are not hooked any more: hooking them crashed SpringBoard (12/18, in
+// MRMediaRemoteSendCommandToApp). Resuming only happens when an ad was seen around the stop, so a pause
+// of your own (no ad) is left alone.
 static BOOL OtherNonMixableAudio(void) {
     id s = AudioSharedSession();
     return [s respondsToSelector:@selector(secondaryAudioShouldBeSilencedHint)] && ((BOOL (*)(id, SEL))objc_msgSend)(s, @selector(secondaryAudioShouldBeSilencedHint));
@@ -3342,7 +3329,7 @@ static void AudioResumeWatch(CFAbsoluteTime stoppedAt, NSString *player, BOOL ad
     if (!adSeen && !webAd && now - stoppedAt > 3) { Log(@"audio: %@ stopped, no ad seen -> not resuming", player); WriteReport(); return; }
     if (now - stoppedAt > 180) { Log(@"audio: gave up resuming %@", player); WriteReport(); return; }
     if ((adSeen && !ad) || webAdGone) {
-        Boolean (*send)(uint32_t, CFDictionaryRef) = orig_mrSend[0] ? (Boolean (*)(uint32_t, CFDictionaryRef))orig_mrSend[0] : (Boolean (*)(uint32_t, CFDictionaryRef))dlsym(RTLD_DEFAULT, "MRMediaRemoteSendCommand");
+        Boolean (*send)(uint32_t, CFDictionaryRef) = (Boolean (*)(uint32_t, CFDictionaryRef))dlsym(RTLD_DEFAULT, "MRMediaRemoteSendCommand");
         if (send) send(0, NULL);   // play
         NSString *t = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle];
         Log(@"audio %@: ad finished -> resumed %@", t, player); WriteReport();
@@ -3396,7 +3383,6 @@ static void AudioListenExt(void) {
 static void InitAudioSpringBoard(void) {
     AudioListenExt();
     AudioListenAds();
-    HookMediaCommands();
     dispatch_async(dispatch_get_main_queue(), ^{ AudioWatchMedia(); });
     Hook("SBNCSoundController", @selector(playSoundForNotificationRequest:presentingDestination:), (IMP)new_ncPlaySound, (IMP *)&orig_ncPlaySound);
 }
