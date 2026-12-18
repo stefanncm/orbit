@@ -3256,6 +3256,8 @@ static BOOL new_ncPlaySound(id self, SEL _cmd, id request, id dest) {
     }
     return orig_ncPlaySound(self, _cmd, request, dest);
 }
+static NSString *gAudioFront;
+static uint64_t gAudioFrontState;
 static void AudioPublishFront(id display) {
     static int token = -1; static uint64_t last = 99;
     if (token < 0 && notify_register_check(ORB_WEBMIX_NOTIFY, &token) != NOTIFY_STATUS_OK) { token = -1; return; }
@@ -3268,7 +3270,25 @@ static void AudioPublishFront(id display) {
         else if (![front hasPrefix:@"com.apple."]) v = 2;   // games and other App Store apps
     }
     notify_set_state(token, v);
-    if (v != last) { last = v; Log(@"audio: on screen %@ -> web audio %@", front ?: @"(home)", v == 2 ? @"mixed" : @"normal"); notify_post(ORB_WEBMIX_NOTIFY); }
+    gAudioFront = front; gAudioFrontState = v;
+    if (v != last) { last = v; Log(@"audio: on screen %@ -> web audio %@", front ?: @"(home)", v == 2 ? @"mixed" : @"normal"); notify_post(ORB_WEBMIX_NOTIFY); WriteReport(); }
+}
+// Diagnostics: note when the music stops and which app was on screen at that moment (written to Orbit-SpringBoard.txt)
+static void AudioWatchMedia(void) {
+    static int was = -1; static NSString *player;
+    if (B(@"audioProtect")) {
+        Class mc = objc_getClass("SBMediaController");
+        id m = mc ? ((id (*)(id, SEL))objc_msgSend)(mc, @selector(sharedInstance)) : nil;
+        int now = [m respondsToSelector:@selector(isPlaying)] ? (int)((BOOL (*)(id, SEL))objc_msgSend)(m, @selector(isPlaying)) : -1;
+        if (now == 1) { id app = [m respondsToSelector:@selector(nowPlayingApplication)] ? [m valueForKey:@"nowPlayingApplication"] : nil; player = [app respondsToSelector:@selector(bundleIdentifier)] ? [app bundleIdentifier] : player; }
+        if (was != -1 && now != was) {
+            NSString *t = [NSDateFormatter localizedStringFromDate:NSDate.date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterMediumStyle];
+            Log(@"audio %@: %@ %@ while %@ on screen (web audio %@)", t, player ?: @"music", now ? @"started" : @"STOPPED", gAudioFront ?: @"(home)", gAudioFrontState == 2 ? @"mixed" : @"normal");
+            WriteReport();
+        }
+        was = now;
+    } else was = -1;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ AudioWatchMedia(); });
 }
 static void InitAudioWebKit(void) {
     gAudioWebKit = YES;
@@ -3276,6 +3296,7 @@ static void InitAudioWebKit(void) {
     _dyld_register_func_for_add_image(AudioImageAdded);
 }
 static void InitAudioSpringBoard(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{ AudioWatchMedia(); });
     Hook("SBNCSoundController", @selector(playSoundForNotificationRequest:presentingDestination:), (IMP)new_ncPlaySound, (IMP *)&orig_ncPlaySound);
 }
 
@@ -3339,7 +3360,7 @@ __attribute__((constructor)) static void OrbitInit(void) {
             if ([bid isEqualToString:@"com.apple.AppStore"]) InitAppStore();
             if ([bid isEqualToString:@"com.apple.mobilesafari"]) InitSafari();
             if ([bid isEqualToString:@"com.apple.Preferences"]) InitSettingsGroups();
-            if ([bid hasPrefix:@"com.apple.WebKit."]) { InitAudioWebKit(); return; }   // web ads' sound
+            if ([bid hasPrefix:@"com.apple.WebKit."] || [bid isEqualToString:@"com.apple.ios.StoreKitUIService"]) { InitAudioWebKit(); return; }   // web ads, App Store sheets
             InitWhatsApp();
             // keep music playing: every app, but only processes that are real apps (not extensions or services)
             // only App Store apps (games, ad-supported apps): they live in /var/containers/Bundle/Application.
