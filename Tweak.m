@@ -1292,9 +1292,15 @@ static void PressHome(void) {
         if ([ui respondsToSelector:s]) { ((void (*)(id, SEL))objc_msgSend)(ui, s); return; }
     }
 }
+// Any pull that starts near the bottom of the screen (the Control Center pull on Home-button iPhones).
+// Decided by where the finger is, not by the gesture's class: SpringBoard's own recognizer isn't always an edge-pan.
 static BOOL BottomSwipe(UIGestureRecognizer *gr) {
     if (!B(@"bottomSwipeHome") || !HasHomeButton()) return NO;
-    return [gr isKindOfClass:UIScreenEdgePanGestureRecognizer.class] && (((UIScreenEdgePanGestureRecognizer *)gr).edges & UIRectEdgeBottom);
+    UIView *v = gr.view;
+    CGFloat h = v.window ? v.window.bounds.size.height : v.bounds.size.height;
+    CGPoint p = [gr locationInView:nil];
+    Log(@"gesture: %@ began at y=%.0f of %.0f", NSStringFromClass(gr.class), p.y, h); WriteReport();
+    return h > 0 && p.y > h * 0.85;
 }
 static BOOL (*orig_ccGestureShouldBegin)(id, SEL, UIGestureRecognizer *);
 static BOOL new_ccGestureShouldBegin(id self, SEL _cmd, UIGestureRecognizer *gr) {
