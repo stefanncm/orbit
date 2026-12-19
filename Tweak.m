@@ -1242,11 +1242,15 @@ static void new_FloatingPlatter_layout(UIView *self, SEL _cmd) {
 // --- Screen gestures (Lynx 2 style), iPhones with a Home button only ---
 // Pulling down from the top-right of the screen opens Control Center instead of Notification Center;
 // the rest of the top edge still opens Notification Center. iPads and Face ID iPhones already do this.
+// Decided from the model identifier (safe at any time; UIScreen must not be touched while SpringBoard starts)
 static BOOL HasHomeButton(void) {
     static int r = -1;
     if (r < 0) {
-        CGFloat h = MAX(UIScreen.mainScreen.nativeBounds.size.width, UIScreen.mainScreen.nativeBounds.size.height);
-        r = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone && (h == 1136 || h == 1334 || h == 1920 || h == 2208);
+        struct utsname u; uname(&u);
+        NSString *m = [NSString stringWithUTF8String:u.machine];
+        NSSet *home = [NSSet setWithArray:@[@"iPhone7,1", @"iPhone7,2", @"iPhone8,1", @"iPhone8,2", @"iPhone8,4", @"iPhone9,1", @"iPhone9,2", @"iPhone9,3", @"iPhone9,4",
+                                            @"iPhone10,1", @"iPhone10,2", @"iPhone10,4", @"iPhone10,5", @"iPhone12,8", @"iPhone14,6"]];
+        r = [home containsObject:m] ? 1 : 0;
     }
     return r == 1;
 }
@@ -1301,7 +1305,8 @@ static BOOL new_ccGestureShouldBegin(id self, SEL _cmd, UIGestureRecognizer *gr)
     return orig_ccGestureShouldBegin(self, _cmd, gr);
 }
 static void InitScreenGestures(void) {
-    if (!HasHomeButton()) return;
+    // hooks only when a gesture switch is on as SpringBoard starts (turning one on asks for a respring)
+    if (!HasHomeButton() || !(B(@"topRightCC") || B(@"bottomSwipeHome"))) return;
     if (!Hook("SBCoverSheetSystemGesturesDelegate", @selector(gestureRecognizerShouldBegin:), (IMP)new_csGestureShouldBegin, (IMP *)&orig_csGestureShouldBegin))
         Hook("SBCoverSheetPresentationManager", @selector(gestureRecognizerShouldBegin:), (IMP)new_csGestureShouldBegin, (IMP *)&orig_csGestureShouldBegin);
     // bottom edge: the Control Center pull on Home-button iPhones

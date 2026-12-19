@@ -89,7 +89,8 @@
 			<string>PSGroupCell</string>
 			<key>footerText</key>
 			<string>Top-Right Opens Control Center: pull down from the top-right of the screen for Control Center; pulling down anywhere else on the top edge still opens Notification Center.
-Swipe Up Goes Home: swiping up from the bottom edge does what the Home button does (go home, unlock with Touch ID) instead of opening Control Center. Turn on Top-Right Opens Control Center too, so Control Center is still easy to reach.</string>
+Swipe Up Goes Home: swiping up from the bottom edge does what the Home button does (go home, unlock with Touch ID) instead of opening Control Center. Turn on Top-Right Opens Control Center too, so Control Center is still easy to reach.
+Respring after turning either one on or off.</string>
 			<key>label</key>
 			<string>Screen Gestures</string>
 			<key>orbHomeButtonOnly</key>
