@@ -1239,87 +1239,6 @@ static void new_FloatingPlatter_layout(UIView *self, SEL _cmd) {
     if (style != 4) FloatingDockStyle(self, style, 0);
 }
 
-// --- Screen gestures (Lynx 2 style), iPhones with a Home button only ---
-// Pulling down from the top-right of the screen opens Control Center instead of Notification Center;
-// the rest of the top edge still opens Notification Center. iPads and Face ID iPhones already do this.
-// Decided from the model identifier (safe at any time; UIScreen must not be touched while SpringBoard starts)
-static BOOL HasHomeButton(void) {
-    static int r = -1;
-    if (r < 0) {
-        struct utsname u; uname(&u);
-        NSString *m = [NSString stringWithUTF8String:u.machine];
-        NSSet *home = [NSSet setWithArray:@[@"iPhone7,1", @"iPhone7,2", @"iPhone8,1", @"iPhone8,2", @"iPhone8,4", @"iPhone9,1", @"iPhone9,2", @"iPhone9,3", @"iPhone9,4",
-                                            @"iPhone10,1", @"iPhone10,2", @"iPhone10,4", @"iPhone10,5", @"iPhone12,8", @"iPhone14,6"]];
-        r = [home containsObject:m] ? 1 : 0;
-    }
-    return r == 1;
-}
-static void PresentControlCenter(void) {
-    Class c = objc_getClass("SBControlCenterController");
-    id cc = [c respondsToSelector:@selector(sharedInstance)] ? ((id (*)(id, SEL))objc_msgSend)(c, @selector(sharedInstance)) : nil;
-    if (!cc) return;
-    SEL s1 = NSSelectorFromString(@"presentAnimated:completion:"), s2 = NSSelectorFromString(@"presentAnimated:withCompletionHandler:"), s3 = NSSelectorFromString(@"presentAnimated:");
-    if ([cc respondsToSelector:s1]) ((void (*)(id, SEL, BOOL, id))objc_msgSend)(cc, s1, YES, nil);
-    else if ([cc respondsToSelector:s2]) ((void (*)(id, SEL, BOOL, id))objc_msgSend)(cc, s2, YES, nil);
-    else if ([cc respondsToSelector:s3]) ((void (*)(id, SEL, BOOL))objc_msgSend)(cc, s3, YES);
-}
-static BOOL TopRightPull(UIGestureRecognizer *gr) {
-    if (!B(@"topRightCC") || !HasHomeButton()) return NO;
-    BOOL topEdge = [gr isKindOfClass:UIScreenEdgePanGestureRecognizer.class] && (((UIScreenEdgePanGestureRecognizer *)gr).edges & UIRectEdgeTop);
-    if (!topEdge) return NO;
-    UIView *v = gr.view;
-    CGFloat w = v.window ? v.window.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
-    CGPoint p = [gr locationInView:nil];
-    return p.x > w * 2.0 / 3.0;   // right third of the top edge
-}
-static BOOL (*orig_csGestureShouldBegin)(id, SEL, UIGestureRecognizer *);
-static BOOL new_csGestureShouldBegin(id self, SEL _cmd, UIGestureRecognizer *gr) {
-    if (TopRightPull(gr)) {
-        dispatch_async(dispatch_get_main_queue(), ^{ PresentControlCenter(); });
-        return NO;   // no Notification Center for this pull
-    }
-    return orig_csGestureShouldBegin(self, _cmd, gr);
-}
-// Swipe up from the bottom edge = Home button (instead of opening Control Center), Home-button iPhones only.
-static void PressHome(void) {
-    id sb = UIApplication.sharedApplication;
-    SEL sim = NSSelectorFromString(@"_simulateHomeButtonPress");
-    if ([sb respondsToSelector:sim]) { ((void (*)(id, SEL))objc_msgSend)(sb, sim); return; }
-    Class uc = objc_getClass("SBUIController");
-    id ui = [uc respondsToSelector:@selector(sharedInstance)] ? ((id (*)(id, SEL))objc_msgSend)(uc, @selector(sharedInstance)) : nil;
-    for (NSString *n in @[@"handleHomeButtonSinglePressUp", @"clickedMenuButton"]) {
-        SEL s = NSSelectorFromString(n);
-        if ([ui respondsToSelector:s]) { ((void (*)(id, SEL))objc_msgSend)(ui, s); return; }
-    }
-}
-// Any pull that starts near the bottom of the screen (the Control Center pull on Home-button iPhones).
-// Decided by where the finger is, not by the gesture's class: SpringBoard's own recognizer isn't always an edge-pan.
-static BOOL BottomSwipe(UIGestureRecognizer *gr) {
-    if (!B(@"bottomSwipeHome") || !HasHomeButton()) return NO;
-    UIView *v = gr.view;
-    CGFloat h = v.window ? v.window.bounds.size.height : v.bounds.size.height;
-    CGPoint p = [gr locationInView:nil];
-    Log(@"gesture: %@ began at y=%.0f of %.0f", NSStringFromClass(gr.class), p.y, h); WriteReport();
-    return h > 0 && p.y > h * 0.85;
-}
-static BOOL (*orig_ccGestureShouldBegin)(id, SEL, UIGestureRecognizer *);
-static BOOL new_ccGestureShouldBegin(id self, SEL _cmd, UIGestureRecognizer *gr) {
-    if (BottomSwipe(gr)) {
-        dispatch_async(dispatch_get_main_queue(), ^{ PressHome(); });
-        return NO;   // no Control Center for this swipe
-    }
-    return orig_ccGestureShouldBegin(self, _cmd, gr);
-}
-static void InitScreenGestures(void) {
-    // hooks only when a gesture switch is on as SpringBoard starts (turning one on asks for a respring)
-    if (!HasHomeButton() || !(B(@"topRightCC") || B(@"bottomSwipeHome"))) return;
-    if (!Hook("SBCoverSheetSystemGesturesDelegate", @selector(gestureRecognizerShouldBegin:), (IMP)new_csGestureShouldBegin, (IMP *)&orig_csGestureShouldBegin))
-        Hook("SBCoverSheetPresentationManager", @selector(gestureRecognizerShouldBegin:), (IMP)new_csGestureShouldBegin, (IMP *)&orig_csGestureShouldBegin);
-    // bottom edge: the Control Center pull on Home-button iPhones
-    if (!Hook("SBControlCenterController", @selector(gestureRecognizerShouldBegin:), (IMP)new_ccGestureShouldBegin, (IMP *)&orig_ccGestureShouldBegin))
-        Hook("SBControlCenterSystemAgent", @selector(gestureRecognizerShouldBegin:), (IMP)new_ccGestureShouldBegin, (IMP *)&orig_ccGestureShouldBegin);
-}
-
 // --- Screenshot sound ---
 // Charging chime: SpringBoard decides to play it in one of these (names vary by iOS version);
 // the sound itself (1106) is also blocked in IsShutter as a fallback.
@@ -3066,7 +2985,6 @@ __attribute__((constructor)) static void OrbitInit(void) {
             InitControlCenter();
             InitCallConfirm();
             if (B(@"replaceDictationKey")) InitKeyboard();
-            InitScreenGestures();
         }
         else {
             if ([bid isEqualToString:@"com.apple.mobilephone"]) InitPhone();
