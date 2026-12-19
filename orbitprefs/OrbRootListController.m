@@ -563,7 +563,7 @@ static UITableViewCell *Orb_cellForRow(id self, SEL _cmd, UITableView *tv, NSInd
     return c;
 }
 
-// --- Tab order (WhatsApp and Phone) ---
+// --- Tab order (Phone) ---
 // Drag-to-reorder list; saved as an array of tab keys under prefKey, picked up by the app on its next launch.
 @interface OrbTabOrderController : UITableViewController
 @property (nonatomic, copy) NSString *prefKey, *appName;
@@ -616,13 +616,6 @@ static UITableViewCell *Orb_cellForRow(id self, SEL _cmd, UITableView *tv, NSInd
     [self save];
 }
 @end
-static void Orb_showWATabOrder(UIViewController *self, SEL _cmd) {
-    OrbTabOrderController *c = [OrbTabOrderController new];
-    c.prefKey = @"waTabOrder"; c.appName = @"WhatsApp";
-    c.keys = @[@"chats", @"updates", @"communities", @"calls", @"you"];
-    c.names = @{@"chats": @"Chats", @"updates": @"Updates", @"communities": @"Communities", @"calls": @"Calls", @"you": @"You"};
-    [self.navigationController pushViewController:c animated:YES];
-}
 static void Orb_showPhoneTabOrder(UIViewController *self, SEL _cmd) {
     OrbTabOrderController *c = [OrbTabOrderController new];
     c.prefKey = @"phoneTabOrder"; c.appName = @"the Phone app";
@@ -643,7 +636,6 @@ static void OrbMakeClass(const char *name, Class base) {
     class_addMethod(c, NSSelectorFromString(@"restorePrefs"), (IMP)Orb_restorePrefs, "v@:");
     class_addMethod(c, NSSelectorFromString(@"resetPrefs"), (IMP)Orb_resetPrefs, "v@:");
     class_addMethod(c, NSSelectorFromString(@"userspaceReboot"), (IMP)Orb_userspaceReboot, "v@:");
-    class_addMethod(c, NSSelectorFromString(@"showWATabOrder"), (IMP)Orb_showWATabOrder, "v@:");
     class_addMethod(c, NSSelectorFromString(@"showPhoneTabOrder"), (IMP)Orb_showPhoneTabOrder, "v@:");
     if (sSuperCellForRow) class_addMethod(c, @selector(tableView:cellForRowAtIndexPath:), (IMP)Orb_cellForRow, "@@:@@");
     objc_registerClassPair(c);
