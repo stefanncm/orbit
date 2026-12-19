@@ -191,6 +191,8 @@
 			<string>Turns the microphone key into a hide-keyboard key. Reopen apps after changing.</string>
 			<key>label</key>
 			<string>Keyboard</string>
+			<key>orbHideOnHomeButton</key>
+			<true/>
 			<key>orbHideOnIPad</key>
 			<true/>
 		</dict>
@@ -207,6 +209,8 @@
 			<string>replaceDictationKey</string>
 			<key>label</key>
 			<string>Replace Dictation Key</string>
+			<key>orbHideOnHomeButton</key>
+			<true/>
 			<key>orbHideOnIPad</key>
 			<true/>
 		</dict>
