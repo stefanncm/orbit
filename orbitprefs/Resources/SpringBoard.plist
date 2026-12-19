@@ -162,6 +162,28 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
+			<string>Removes the Zetsu section (Window and Split Views) from the menu you get by holding an app icon. Zetsu keeps working from its Control Center module. Respring after turning it on or off.</string>
+			<key>label</key>
+			<string>App Menus</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.stefanncm.orbit/prefs.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.stefanncm.orbit</string>
+			<key>key</key>
+			<string>hideZetsuMenu</string>
+			<key>label</key>
+			<string>Hide Zetsu Items</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
 			<string>The swipe gestures keep working.</string>
 			<key>label</key>
 			<string>Home Bar</string>

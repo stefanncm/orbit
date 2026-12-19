@@ -2688,6 +2688,47 @@ static void InitSettingsGroups(void) {
     if (rc && class_getInstanceMethod(rc, s5)) MSHookMessageEx(rc, s5, (IMP)new_Prefs_insertOrdered, (IMP *)&orig_Prefs_insertOrdered);
 }
 
+#pragma mark - SpringBoard: hide Zetsu's items in the app icon menu
+
+// Zetsu (windowed apps) adds a section to every app icon's long-press menu: its title ("Zestu"/"Zetsu")
+// with Window and Split Views. Zetsu has no setting for it, so Orbit drops that section whenever SpringBoard
+// builds a menu. Zetsu itself keeps working (Control Center module).
+static BOOL IsZetsuElement(UIMenuElement *e) {
+    NSString *ident = nil;
+    if ([e isKindOfClass:UIMenu.class]) ident = ((UIMenu *)e).identifier;
+    else if ([e isKindOfClass:UIAction.class]) ident = ((UIAction *)e).identifier;
+    NSString *hay = [NSString stringWithFormat:@"%@ %@", e.title ?: @"", ident ?: @""].lowercaseString;
+    for (NSString *w in @[@"zetsu", @"zestu", @"dcsyhi"]) if ([hay containsString:w]) return YES;
+    return NO;
+}
+static NSArray *WithoutZetsu(NSArray *children) {
+    if (!B(@"hideZetsuMenu") || !children.count) return children;
+    NSMutableArray *keep = [NSMutableArray arrayWithCapacity:children.count];
+    for (UIMenuElement *e in children) {
+        if ([e isKindOfClass:UIMenuElement.class] && IsZetsuElement(e)) {
+            static NSMutableSet *logged;
+            if (!logged) logged = [NSMutableSet set];
+            NSString *t = e.title ?: @"?";
+            if (![logged containsObject:t]) { [logged addObject:t]; Log(@"zetsu: removed menu item '%@'", t); WriteReport(); }
+            continue;
+        }
+        [keep addObject:e];
+    }
+    return keep.count == children.count ? children : keep;
+}
+static UIMenu *(*orig_menuWithTitle)(id, SEL, NSString *, UIImage *, UIMenuIdentifier, UIMenuOptions, NSArray *);
+static UIMenu *new_menuWithTitle(id self, SEL _cmd, NSString *title, UIImage *image, UIMenuIdentifier ident, UIMenuOptions opts, NSArray *children) {
+    return orig_menuWithTitle(self, _cmd, title, image, ident, opts, WithoutZetsu(children));
+}
+static UIMenu *(*orig_menuReplacingChildren)(UIMenu *, SEL, NSArray *);
+static UIMenu *new_menuReplacingChildren(UIMenu *self, SEL _cmd, NSArray *children) {
+    return orig_menuReplacingChildren(self, _cmd, WithoutZetsu(children));
+}
+static void InitHideZetsuMenu(void) {
+    HookClass("UIMenu", @selector(menuWithTitle:image:identifier:options:children:), (IMP)new_menuWithTitle, (IMP *)&orig_menuWithTitle);
+    Hook("UIMenu", @selector(menuByReplacingChildren:), (IMP)new_menuReplacingChildren, (IMP *)&orig_menuReplacingChildren);
+}
+
 #pragma mark - Init
 
 #define CRASH_FILE @"/var/mobile/Library/Preferences/com.stefanncm.orbit.crashcount.txt"
@@ -2764,6 +2805,7 @@ __attribute__((constructor)) static void OrbitInit(void) {
             InitControlCenter();
             InitCallConfirm();
             if (B(@"replaceDictationKey")) InitKeyboard();
+            if (B(@"hideZetsuMenu")) InitHideZetsuMenu();
         }
         else {
             if ([bid isEqualToString:@"com.apple.mobilephone"]) InitPhone();
