@@ -14,7 +14,7 @@
         },
         {
           "class": "DepictionMarkdownView",
-          "markdown": "Free all-in-one tweak for **iOS 15, 16 and 17** on **Dopamine** and **RootHide**.\n\n- **SpringBoard**: lock gesture, folder app menu, auto close folders, folder as icon, hide home bar, dock styles, screenshot sound, flashlight timeout, dictation key\n- **Control Center**: rounded modules, hide hints, Wi-Fi and Bluetooth really off, disable completely\n- **App Switcher**: Clear All button with styles, positions and exclusions\n- **Lock Screen**: hide elements, custom unlock text, disable widgets swipe and more\n- **Phone**: call confirmation with countdown, exact call times, keypad styles, hide tabs\n- **App Store, Safari, Camera, WhatsApp**: Updates button, new tab button, silent shutter, hide WhatsApp tabs and AI buttons\n- **Settings**: group tweaks, apps and system apps into custom-named pages\n- **Backup & Restore**, reset to defaults and userspace reboot"
+          "markdown": "Free all-in-one tweak for **iOS 15, 16 and 17** on **Dopamine** and **RootHide**.\n\n- **SpringBoard**: lock gesture, folder app menu, auto close folders, folder as icon, hide home bar, dock styles, screenshot sound, flashlight timeout, dictation key\n- **Control Center**: rounded modules, hide hints, Wi-Fi and Bluetooth really off, disable completely\n- **App Switcher**: Clear All button with styles, positions and exclusions\n- **Lock Screen**: hide elements, custom unlock text, disable widgets swipe and more\n- **Phone**: call confirmation with countdown, exact call times, keypad styles, hide tabs\n- **App Store, Safari, Camera**: Updates button, new tab button, silent shutter. WhatsApp mods are in **WAMods**\n- **Settings**: group tweaks, apps and system apps into custom-named pages\n- **Backup & Restore**, reset to defaults and userspace reboot"
         },
         {
           "class": "DepictionSeparatorView"
@@ -22,7 +22,7 @@
         {
           "class": "DepictionTableTextView",
           "title": "Version",
-          "text": "2.7.4"
+          "text": "2.7.5"
         },
         {
           "class": "DepictionTableTextView",
