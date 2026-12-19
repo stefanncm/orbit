@@ -161,6 +161,8 @@
 			<true/>
 			<key>orbHideOnIPad</key>
 			<true/>
+			<key>orbNeedsFlashlight</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>

@@ -155,6 +155,17 @@ static BOOL OrbHasHomeButton(void) {
     if (!w) return NO;
     return (cached = w.safeAreaInsets.bottom == 0 ? 1 : 0);
 }
+// YES when the device has a flashlight (all iPhones; some iPads, like the iPad mini 5, have none)
+static BOOL OrbHasTorch(void) {
+    static int cached = -1;
+    if (cached >= 0) return cached;
+    dlopen("/System/Library/Frameworks/AVFoundation.framework/AVFoundation", RTLD_LAZY);
+    Class dev = objc_getClass("AVCaptureDevice");
+    id cam = dev ? ((id (*)(id, SEL, id))objc_msgSend)(dev, NSSelectorFromString(@"defaultDeviceWithMediaType:"), @"vide") : nil;
+    if (!dev) return (cached = 1);   // can't tell: show the options
+    return (cached = (cam && ((BOOL (*)(id, SEL))objc_msgSend)(cam, NSSelectorFromString(@"hasTorch"))) ? 1 : 0);
+}
+
 static NSArray *OrbFilterForDevice(NSArray *specs) {
     BOOL home = OrbHasHomeButton();
     BOOL pad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
@@ -167,14 +178,17 @@ static NSArray *OrbFilterForDevice(NSArray *specs) {
         }
         specs = kept;
     }
-    if (!home && !pad) return specs;
+    BOOL noTorch = !OrbHasTorch();
+    if (!home && !pad && !noTorch) return specs;
     SEL prop = NSSelectorFromString(@"propertyForKey:");
     NSMutableArray *out = [NSMutableArray array];
     BOOL removed = NO;
     for (id sp in specs) {
         id hb = (home && [sp respondsToSelector:prop]) ? ((id (*)(id, SEL, id))objc_msgSend)(sp, prop, @"orbHideOnHomeButton") : nil;
         id ip = (pad && [sp respondsToSelector:prop]) ? ((id (*)(id, SEL, id))objc_msgSend)(sp, prop, @"orbHideOnIPad") : nil;
-        if (([hb respondsToSelector:@selector(boolValue)] && [hb boolValue]) || ([ip respondsToSelector:@selector(boolValue)] && [ip boolValue])) { removed = YES; continue; }
+        id ft = (noTorch && [sp respondsToSelector:prop]) ? ((id (*)(id, SEL, id))objc_msgSend)(sp, prop, @"orbNeedsFlashlight") : nil;
+        if (([hb respondsToSelector:@selector(boolValue)] && [hb boolValue]) || ([ip respondsToSelector:@selector(boolValue)] && [ip boolValue])
+            || ([ft respondsToSelector:@selector(boolValue)] && [ft boolValue])) { removed = YES; continue; }
         [out addObject:sp];
     }
     if (removed) {

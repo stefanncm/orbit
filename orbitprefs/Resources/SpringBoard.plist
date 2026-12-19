@@ -241,6 +241,8 @@
 			<string>Turns the flashlight off after the chosen time.</string>
 			<key>label</key>
 			<string>Flashlight</string>
+			<key>orbNeedsFlashlight</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -255,6 +257,8 @@
 			<string>useFlashlightTimeout</string>
 			<key>label</key>
 			<string>Use Flashlight Timeout</string>
+			<key>orbNeedsFlashlight</key>
+			<true/>
 		</dict>
 		<dict>
 			<key>PostNotification</key>
@@ -267,6 +271,8 @@
 			<string>com.stefanncm.orbit</string>
 			<key>key</key>
 			<string>flashlightTimeout</string>
+			<key>orbNeedsFlashlight</key>
+			<true/>
 			<key>validTitles</key>
 			<array>
 				<string>5s</string>
