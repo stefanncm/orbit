@@ -30,7 +30,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Makes modules appear as a circle (wide modules become a capsule), also after a long press.</string>
+			<string>Round modules like iOS 26/27: buttons become circles, sliders and wide modules capsules (also when expanded), big tiles rounded squares. If Lucent is installed, use Round Control Center Modules in only one of them.</string>
 			<key>label</key>
 			<string>Modules</string>
 		</dict>

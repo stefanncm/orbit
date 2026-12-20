@@ -1783,19 +1783,234 @@ static void new_ccPresent(id self, SEL _cmd, BOOL animated, id completion) {
     orig_ccPresent(self, _cmd, animated, completion);
 }
 
-// Use Rounded Modules: 1x1 tiles -> circles, tall/wide tiles -> capsules, big squares -> rounded squares.
-static const CGFloat kLargeModuleRadius = 36; // corners of a 2x2 tile (half a 1x1 tile)
-static BOOL IsNarrow(CGSize sz) {        // sliders, Focus and other 1-wide modules (also expanded sliders)
-    CGFloat mn = MIN(sz.width, sz.height), mx = MAX(sz.width, sz.height);
-    return mn <= 160 && mx / mn > 1.6;
+// Use Rounded Modules - the same method as Lucent (where it was worked out):
+// single buttons become circles, sliders and wide modules capsules (also when expanded),
+// big tiles rounded squares with large corners. Only a module's outline and the full-size
+// layers inside it are rounded, never a slider's fill-clipping view (rounding that one
+// turns the fill into a blob). Expanded menus (other than sliders) keep iOS's own shape.
+static Class gCCContainerClass;   // CCUIContentModuleContentContainerView: every module sits in one
+static UIView *CCContainerOf(UIView *v) {
+    if (!gCCContainerClass) return nil;
+    for (UIView *s = v.superview; s; s = s.superview) if ([s isKindOfClass:gCCContainerClass]) return s;
+    return nil;
 }
-static CGFloat ModuleRadius(CGSize sz) {
+static BOOL SameSize(CGSize a, CGSize b) { return fabs(a.width - b.width) < 2 && fabs(a.height - b.height) < 2; }
+static BOOL ShapeIsAnimating(CALayer *l) {
+    for (int i = 0; l && i < 6; i++, l = l.superlayer)
+        for (NSString *k in l.animationKeys)
+            if ([k hasPrefix:@"bounds"] || [k hasPrefix:@"position"] || [k hasPrefix:@"cornerRadius"] ||
+                [k hasPrefix:@"transform"] || [k hasPrefix:@"frame"]) return YES;
+    return NO;
+}
+static BOOL IsCCSliderName(UIView *v) {
+    NSString *n = NSStringFromClass(v.class);
+    return [n hasSuffix:@"SliderView"] && ![n hasPrefix:@"_"];
+}
+
+// A slider's fill is a full-size rounded material inside a clipping view whose top edge is the
+// fill level, so it must be square. The volume slider keeps a hidden twin whose clipping view is
+// rounded; when they swap the rounding can end up on the visible one. Square any fill-clipping
+// view that is shorter than its slider.
+static void SquareSliderFillClips(UIView *root, CGFloat fullHeight, int depth) {
+    static Class mt;
+    if (!mt) mt = objc_getClass("MTMaterialView");
+    for (UIView *v in root.subviews) {
+        if (mt && v.clipsToBounds && v.layer.cornerRadius > 0 && v.bounds.size.height < fullHeight - 1) {
+            for (UIView *c in v.subviews)
+                if ([c isKindOfClass:mt] && c.frame.origin.y < -0.5 && c.bounds.size.height > v.bounds.size.height + 1) {
+                    v.layer.cornerRadius = 0;
+                    break;
+                }
+        }
+        if (depth > 0) SquareSliderFillClips(v, fullHeight, depth - 1);
+    }
+}
+static CGFloat RoundCCRadius(CGSize sz) {
     CGFloat mn = MIN(sz.width, sz.height);
-    if (mn <= 110 || IsNarrow(sz)) return mn / 2;       // 1x1 circle, 1x2 / 2x1 capsule, expanded slider capsule
-    return kLargeModuleRadius;                          // 2x2 tiles and expanded modules: rounded rectangle
+    if (mn <= 0) return 0;
+    if (mn <= 80) return mn / 2;          // single buttons: circle; small sliders, wide tiles: capsule
+    return MIN(mn * 0.3, 56);             // big tiles and expanded modules: rounded rectangle
 }
-// Control Center animates corners while a module expands and can leave that animation attached,
-// so the screen keeps the animation's last value. Drop leftover corner animations.
+// Set a radius the way UIKit / Materials do, so frosted views also round their inner backdrop layers.
+static void SetContinuousRadius(UIView *v, CGFloat r) {
+    static SEL sel;
+    if (!sel) sel = NSSelectorFromString(@"_setContinuousCornerRadius:");
+    if ([v respondsToSelector:sel]) ((void (*)(id, SEL, CGFloat))objc_msgSend)(v, sel, r);
+    else v.layer.cornerRadius = r;
+    if (fabs(v.layer.cornerRadius - r) > 0.5) v.layer.cornerRadius = r;
+    v.layer.cornerCurve = kCACornerCurveContinuous;
+}
+// Whether a view's rounding differs from r: the layer's and UIKit's own continuous radius can differ,
+// and some buttons pass the latter on to their "on" background (Screen Recording).
+static BOOL RadiusDiffers(UIView *v, CGFloat r) {
+    if (fabs(v.layer.cornerRadius - r) > 0.5) return YES;
+    SEL get = NSSelectorFromString(@"_continuousCornerRadius");
+    if ([v respondsToSelector:get]) {
+        CGFloat c = ((CGFloat (*)(id, SEL))objc_msgSend)(v, get);
+        if (c > 0 && fabs(c - r) > 0.5) return YES;
+    }
+    return NO;
+}
+static void RoundFullSize(UIView *v, CGSize full, CGFloat r, int depth) {
+    // Small modules: every full-size layer is rounded (also ones without a radius yet);
+    // big ones: only those already rounded, so square content is never cut.
+    BOOL small = MIN(full.width, full.height) <= 80;
+    for (UIView *s in v.subviews) {
+        if (SameSize(s.bounds.size, full) && (small || s.layer.cornerRadius > 0) && RadiusDiffers(s, r))
+            SetContinuousRadius(s, r);
+        if (depth > 0) RoundFullSize(s, full, r, depth - 1);
+    }
+}
+static void RoundSliders(UIView *v, int depth) {
+    for (UIView *s in v.subviews) {
+        if (IsCCSliderName(s)) {
+            CGFloat r = MIN(s.bounds.size.width, s.bounds.size.height) / 2;   // sliders are capsules, by their own size
+            if (r > 0) {
+                if (RadiusDiffers(s, r)) SetContinuousRadius(s, r);
+                RoundFullSize(s, s.bounds.size, r, 8);
+                // same-size wrappers (the flashlight slider's) take the capsule too
+                for (UIView *a = s.superview; a && a != v.superview; a = a.superview) {
+                    if (!SameSize(a.bounds.size, s.bounds.size)) break;
+                    if (a.layer.cornerRadius > 0 && RadiusDiffers(a, r)) SetContinuousRadius(a, r);
+                    RoundFullSize(a, a.bounds.size, r, 3);
+                    if (a == v) break;
+                }
+                SquareSliderFillClips(s, s.bounds.size.height, 8);
+            }
+            continue;
+        }
+        if (depth > 0) RoundSliders(s, depth - 1);
+    }
+}
+static BOOL HasSlider(UIView *v, int depth) {
+    for (UIView *s in v.subviews) {
+        if (IsCCSliderName(s)) return YES;
+        if (depth > 0 && HasSlider(s, depth - 1)) return YES;
+    }
+    return NO;
+}
+// The radius a module should have at its current size, or `stock` to keep iOS's own.
+// Decided by size, so it is also right at the start of an expand/collapse animation.
+static CGFloat DesiredCCRadius(UIView *container, CGFloat stock) {
+    CGSize sz = container.bounds.size;
+    CGFloat mn = MIN(sz.width, sz.height), mx = MAX(sz.width, sz.height);
+    if (mn <= 0) return stock;
+    if (mx / mn >= 1.8 && HasSlider(container, 5)) return mn / 2;   // slider tiles: capsule, small and expanded
+    if (mx <= 170) return RoundCCRadius(sz);                         // grid tiles
+    return stock;                                                   // expanded menus, calculator, music
+}
+// If v is a Control Center slider or one of its inner layers: the capsule radius for it, else -1.
+static CGFloat SliderCapsuleRadius(UIView *v) {
+    if (!B(@"useRoundedCCModules") || !gCCContainerClass) return -1;
+    UIView *slider = nil;
+    int i = 0;
+    for (UIView *s = v; s && i < 8; s = s.superview, i++) {
+        if ([s isKindOfClass:gCCContainerClass]) break;
+        if (IsCCSliderName(s)) { slider = s; break; }
+    }
+    if (!slider || !CCContainerOf(slider)) return -1;
+    CGFloat mn = MIN(slider.bounds.size.width, slider.bounds.size.height);
+    return mn > 0 ? mn / 2 : -1;
+}
+static void RoundCCModule(UIView *container) {
+    if (!B(@"useRoundedCCModules") || !container.window) return;
+    CGSize full = container.bounds.size;
+    if (ShapeIsAnimating(container.layer)) {   // look again once the expand/collapse has settled
+        __weak UIView *weakContainer = container;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIView *c = weakContainer;
+            if (c) RoundCCModule(c);
+        });
+    }
+    CGFloat r = DesiredCCRadius(container, -1);
+    if (r < 0) { RoundSliders(container, 6); SquareSliderFillClips(container, full.height, 10); return; }
+    if (r <= 0) return;
+    if (RadiusDiffers(container, r)) SetContinuousRadius(container, r);
+    // Small tiles clip their contents: some buttons (Screen Recording) re-apply their own corners.
+    static char kClipKey;
+    BOOL compact = MAX(full.width, full.height) <= 170;
+    if (compact && !container.layer.masksToBounds) {
+        container.layer.masksToBounds = YES;
+        objc_setAssociatedObject(container, &kClipKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else if (!compact && objc_getAssociatedObject(container, &kClipKey)) {
+        container.layer.masksToBounds = NO;
+        objc_setAssociatedObject(container, &kClipKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    RoundFullSize(container, full, r, 10);
+    RoundSliders(container, 6);
+    SquareSliderFillClips(container, full.height, 10);
+}
+
+// The hooks that keep it that way
+static void (*orig_ccContainer_layout)(UIView *, SEL);
+static void new_ccContainer_layout(UIView *self, SEL _cmd) { orig_ccContainer_layout(self, _cmd); RoundCCModule(self); }
+static void (*orig_ccContainer_moved)(UIView *, SEL);
+static void new_ccContainer_moved(UIView *self, SEL _cmd) { orig_ccContainer_moved(self, _cmd); if (B(@"useRoundedCCModules")) [self setNeedsLayout]; }
+// Control Center sets a tile's radius on grid layout and inside expand/collapse animations:
+// give it the round value right there, so it animates straight between the right shapes.
+static void (*orig_ccContainer_setRadius)(UIView *, SEL, CGFloat);
+static void new_ccContainer_setRadius(UIView *self, SEL _cmd, CGFloat radius) {
+    if (B(@"useRoundedCCModules")) { CGFloat r = DesiredCCRadius(self, -1); if (r > 0) radius = r; }
+    orig_ccContainer_setRadius(self, _cmd, radius);
+}
+static void (*orig_ccSliderContent_layout)(UIView *, SEL);
+static void new_ccSliderContent_layout(UIView *self, SEL _cmd) {
+    orig_ccSliderContent_layout(self, _cmd);
+    if (!B(@"useRoundedCCModules")) return;
+    UIView *c = CCContainerOf(self);
+    if (c) { RoundCCModule(c); SquareSliderFillClips(self, c.bounds.size.height, 3); }
+}
+static void (*orig_ccButton_layout)(UIView *, SEL);
+static void new_ccButton_layout(UIView *self, SEL _cmd) {
+    orig_ccButton_layout(self, _cmd);
+    if (B(@"useRoundedCCModules")) { UIView *c = CCContainerOf(self); if (c) RoundCCModule(c); }
+}
+static void (*orig_ccButton_setSelected)(UIView *, SEL, BOOL);
+static void new_ccButton_setSelected(UIView *self, SEL _cmd, BOOL sel) {
+    orig_ccButton_setSelected(self, _cmd, sel);
+    if (B(@"useRoundedCCModules")) { UIView *c = CCContainerOf(self); if (c) RoundCCModule(c); }
+}
+// Materials inside a module (slider tracks, the expanded music platter) lay out on their own.
+static void (*orig_ccMaterial_layout)(UIView *, SEL);
+static void new_ccMaterial_layout(UIView *self, SEL _cmd) {
+    orig_ccMaterial_layout(self, _cmd);
+    if (!B(@"useRoundedCCModules") || !self.window) return;
+    UIView *c = CCContainerOf(self);
+    if (c) RoundCCModule(c);
+}
+// Sliders set their inner layers' corners directly (also after an expand, without a layout pass):
+// give those setters the capsule value.
+static void ForceSliderCapsule(const char *clsName) {
+    Class c = objc_getClass(clsName);
+    SEL sel = NSSelectorFromString(@"_setContinuousCornerRadius:");
+    if (!c || !class_getInstanceMethod(c, sel)) { Log(@"MISSING -[%s _setContinuousCornerRadius:]", clsName); return; }
+    IMP *slot = calloc(1, sizeof(IMP));
+    IMP imp = imp_implementationWithBlock(^(UIView *self, CGFloat r) {
+        CGFloat cap = [self isKindOfClass:UIView.class] ? SliderCapsuleRadius(self) : -1;
+        ((void (*)(id, SEL, CGFloat))*slot)(self, sel, cap > 0 ? cap : r);
+    });
+    MSHookMessageEx(c, sel, imp, slot);
+    Log(@"hooked -[%s _setContinuousCornerRadius:] (slider capsule)", clsName);
+}
+static void HookRoundModules(void) {
+    gCCContainerClass = objc_getClass("CCUIContentModuleContentContainerView");
+    if (!gCCContainerClass) return;
+    Hook("CCUIContentModuleContentContainerView", @selector(layoutSubviews), (IMP)new_ccContainer_layout, (IMP *)&orig_ccContainer_layout);
+    Hook("CCUIContentModuleContentContainerView", @selector(didMoveToWindow), (IMP)new_ccContainer_moved, (IMP *)&orig_ccContainer_moved);
+    Hook("CCUIContentModuleContentContainerView", NSSelectorFromString(@"_setContinuousCornerRadius:"), (IMP)new_ccContainer_setRadius, (IMP *)&orig_ccContainer_setRadius);
+    if (objc_getClass("_CCUIBaseSliderContentView"))
+        Hook("_CCUIBaseSliderContentView", @selector(layoutSubviews), (IMP)new_ccSliderContent_layout, (IMP *)&orig_ccSliderContent_layout);
+    if (objc_getClass("CCUIButtonModuleView")) {
+        Hook("CCUIButtonModuleView", @selector(layoutSubviews), (IMP)new_ccButton_layout, (IMP *)&orig_ccButton_layout);
+        Hook("CCUIButtonModuleView", @selector(setSelected:), (IMP)new_ccButton_setSelected, (IMP *)&orig_ccButton_setSelected);
+    }
+    if (objc_getClass("MTMaterialView"))
+        Hook("MTMaterialView", @selector(layoutSubviews), (IMP)new_ccMaterial_layout, (IMP *)&orig_ccMaterial_layout);
+    for (NSString *cls in @[@"CCUIContinuousSliderView", @"CCUISteppedSliderView", @"_CCUIBaseSliderContentView", @"MTMaterialView"])
+        ForceSliderCapsule(cls.UTF8String);
+}
+
+// For ControlCenter18's own Volume slider (below): drop leftover corner animations, then round.
 static void DropCornerAnimations(CALayer *layer) {
     for (NSString *key in [layer.animationKeys copy])
         if ([key.lowercaseString containsString:@"corner"]) [layer removeAnimationForKey:key];
@@ -1803,140 +2018,22 @@ static void DropCornerAnimations(CALayer *layer) {
 static void ApplyRadius(UIView *v, CGFloat r) {
     DropCornerAnimations(v.layer);
     if (v.layer.cornerRadius != r) v.layer.cornerRadius = r;
-    if (v.layer.cornerCurve != kCACornerCurveCircular) v.layer.cornerCurve = kCACornerCurveCircular;
-    for (NSString *k in @[@"setContinuousSliderCornerRadius:", @"setContinuousCornerRadius:", @"_setContinuousCornerRadius:", @"setGlyphCornerRadius:"]) {
+    for (NSString *k in @[@"setContinuousSliderCornerRadius:", @"setContinuousCornerRadius:", @"_setContinuousCornerRadius:"]) {
         SEL sel = NSSelectorFromString(k);
         if ([v respondsToSelector:sel]) ((void (*)(id, SEL, CGFloat))objc_msgSend)(v, sel, r);
     }
 }
-// What a module is made of. On iOS 16 the glyph, label and CAPackage views are often as big as the tile,
-// so rounding + clipping them cut icons and text. Only the backgrounds (materials, fills, highlights) get
-// clipped; glyphs and text are never touched; plain containers only get a corner radius.
-static BOOL ClassNameHas(UIView *v, NSArray<NSString *> *parts) {
-    for (Class c = v.class; c && c != UIView.class; c = class_getSuperclass(c)) {
-        NSString *n = NSStringFromClass(c);
-        for (NSString *p in parts) if ([n rangeOfString:p options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
-    }
-    return NO;
-}
-static BOOL IsGlyphLike(UIView *v) {
-    if (!gBefore17) return NO; // iOS 17: Orbit17 rounded everything module-sized
-    if ([v isKindOfClass:UILabel.class] || [v isKindOfClass:UIImageView.class]) return YES;
-    return ClassNameHas(v, @[@"Glyph", @"PackageView", @"Label", @"Icon", @"Image", @"Title", @"Text"]);
-}
-static BOOL IsBackgroundLike(UIView *v) {
-    if (!gBefore17) return YES;
-    if ([v isKindOfClass:UIVisualEffectView.class]) return YES;
-    return ClassNameHas(v, @[@"Material", @"Background", @"Backdrop", @"Platter", @"Highlight", @"Fill", @"Track", @"Slider"]);
-}
-// iOS 16 sliders hand their corner radius to the value fill too, so with a capsule radius the fill became a
-// circle / got a rounded top. The fill must be flat and only cut by the slider's own capsule:
-// flatten every layer as wide as the slider but shorter than it, and clip the slider.
-static void FlattenFillLayers(CALayer *layer, CGSize slider, int depth) {
-    if (depth > 5) return;
-    for (CALayer *l in [layer.sublayers copy]) {
-        if ([l.delegate isKindOfClass:UIView.class] && IsGlyphLike((UIView *)l.delegate)) continue;
-        CGSize s2 = l.bounds.size;
-        if (s2.width >= slider.width - 8 && s2.height < slider.height - 8 && s2.height > 0) {
-            DropCornerAnimations(l);
-            if (l.cornerRadius != 0) l.cornerRadius = 0;
-        } else if (s2.height >= slider.height - 8 && s2.width < slider.width - 8 && s2.width > 0 && slider.width > slider.height) {
-            // horizontal slider: fill grows sideways
-            DropCornerAnimations(l);
-            if (l.cornerRadius != 0) l.cornerRadius = 0;
-        }
-        FlattenFillLayers(l, slider, depth + 1);
-    }
-}
-static void FixSliderFill(UIView *slider) {
-    if (!gBefore17) return; // iOS 16 slider fill fix
-    static BOOL busy; // ApplyRadius calls the slider's radius setters, which are hooked and come back here
-    if (busy) return;
-    CGSize sz = slider.bounds.size;
-    if (sz.width < 20 || sz.height < 20) return;
-    busy = YES;
-    ApplyRadius(slider, ModuleRadius(sz));
-    if (!slider.clipsToBounds) slider.clipsToBounds = YES;
-    FlattenFillLayers(slider.layer, sz, 0);
-    busy = NO;
-}
-static BOOL IsSliderView(UIView *v) { return gBefore17 && ClassNameHas(v, @[@"Slider"]) && !IsGlyphLike(v); }
-static void FixSlidersIn(UIView *v, int depth) {
-    if (!gBefore17) return;
-    if (depth > 6) return;
-    for (UIView *sv in v.subviews) {
-        if (IsSliderView(sv)) FixSliderFill(sv);
-        else FixSlidersIn(sv, depth + 1);
-    }
-}
-static void RoundLayerOfModule(UIView *sv) {
-    if (IsGlyphLike(sv)) return;
-    ApplyRadius(sv, ModuleRadius(sv.bounds.size));
-    if (IsBackgroundLike(sv) && !sv.clipsToBounds && ![sv isKindOfClass:UIVisualEffectView.class]) sv.clipsToBounds = YES;
-}
-// Round every background layer that is (nearly) as big as the module, each by its own size, so expanded sliders match.
-static void RoundInnerLayers(UIView *v, CGSize size, int depth) {
-    if (depth > 5) return;
-    for (UIView *sv in v.subviews) {
-        if (IsGlyphLike(sv)) continue;
-        CGSize s2 = sv.bounds.size;
-        if (s2.width >= size.width - 16 && s2.height >= size.height - 16 && s2.width > 20 && s2.height > 20) RoundLayerOfModule(sv);
-        RoundInnerLayers(sv, size, depth + 1);
-    }
-}
-static void RoundModuleView(UIView *v) {
-    CGSize sz = v.bounds.size;
-    if (sz.width < 20 || sz.height < 20) return; // rounded in every state, expanded (long press) included
-    ApplyRadius(v, ModuleRadius(sz));
-    if (!v.clipsToBounds) v.clipsToBounds = YES;
-    RoundInnerLayers(v, sz, 0);
-}
-static void (*orig_ccContainer_layout)(UIView *, SEL);
-// Sliders reset their own corner radius after the expand animation: force our value in their setters.
-static void ForceRadiusSetter(const char *clsName, NSString *selName) {
-    Class c = objc_getClass(clsName);
-    SEL sel = NSSelectorFromString(selName);
-    if (!c || !class_getInstanceMethod(c, sel)) return;
-    IMP *slot = calloc(1, sizeof(IMP));
-    IMP imp = imp_implementationWithBlock(^(UIView *self, CGFloat r) {
-        if (B(@"useRoundedCCModules") && [self isKindOfClass:UIView.class] && self.bounds.size.width > 20 && self.bounds.size.height > 20)
-            r = ModuleRadius(self.bounds.size);
-        ((void (*)(id, SEL, CGFloat))*slot)(self, sel, r);
-        if (B(@"useRoundedCCModules") && [self isKindOfClass:UIView.class] && IsSliderView(self)) FixSliderFill(self);
-    });
-    MSHookMessageEx(c, sel, imp, slot);
-    Log(@"hooked -[%s %@] (forced radius)", clsName, selName);
-}
-static void HookSliderLayout(const char *clsName) {
-    Class c = objc_getClass(clsName);
-    if (!c || !class_getInstanceMethod(c, @selector(layoutSubviews))) return;
-    SEL sel = @selector(layoutSubviews);
-    IMP *slot = calloc(1, sizeof(IMP));
-    IMP imp = imp_implementationWithBlock(^(UIView *self) {
-        ((void (*)(id, SEL))*slot)(self, sel);
-        if (B(@"useRoundedCCModules")) FixSliderFill(self);
-    });
-    MSHookMessageEx(c, sel, imp, slot);
-    Log(@"hooked -[%s layoutSubviews] (slider fill)", clsName);
-}
-static void HookSliderRadiusSetters(void) {
-    if (gBefore17) for (NSString *cls in @[@"CCUIContinuousSliderView", @"CCUISteppedSliderView"]) HookSliderLayout(cls.UTF8String);
-    for (NSString *cls in @[@"CCUIContinuousSliderView", @"CCUISteppedSliderView", @"_CCUIBaseSliderContentView", @"CCUIContentModuleContentContainerView", @"CCUIButtonModuleView"])
-        for (NSString *sel in @[@"setContinuousSliderCornerRadius:", @"setContinuousCornerRadius:", @"_setContinuousCornerRadius:"])
-            ForceRadiusSetter(cls.UTF8String, sel);
-}
-
 // ControlCenter18 (another tweak) draws its own Volume slider (C18VolumeView), often shaped by a mask outline.
 static void CapsuleMasks(UIView *v, int depth) {
     if (depth > 4) return;
     CGSize sz = v.bounds.size;
     if (sz.width > 20 && sz.height > 20) {
-        CGFloat r = ModuleRadius(sz);
+        CGFloat r = RoundCCRadius(sz);
         ApplyRadius(v, r);
         CALayer *mask = v.layer.mask;
         if ([mask isKindOfClass:CAShapeLayer.class]) {
             CGRect b = mask.bounds.size.width > 0 ? mask.bounds : v.bounds;
-            ((CAShapeLayer *)mask).path = [UIBezierPath bezierPathWithRoundedRect:b cornerRadius:ModuleRadius(b.size)].CGPath;
+            ((CAShapeLayer *)mask).path = [UIBezierPath bezierPathWithRoundedRect:b cornerRadius:RoundCCRadius(b.size)].CGPath;
         }
     }
     for (UIView *sv in v.subviews) {
@@ -1951,80 +2048,6 @@ static void new_c18Volume_layout(UIView *self, SEL _cmd) {
     CapsuleMasks(self, 0);
     __weak UIView *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{ UIView *v = weakSelf; if (v && B(@"useRoundedCCModules")) CapsuleMasks(v, 0); });
-}
-
-// The expanded Volume (iOS 16/17) is drawn by MediaControls (MRU...), not by ControlCenterUIKit sliders.
-static void HookMediaVolumeLayout(const char *clsName) {
-    Class c = objc_getClass(clsName);
-    if (!c) return;
-    SEL sel = @selector(layoutSubviews);
-    IMP *slot = calloc(1, sizeof(IMP));
-    IMP imp = imp_implementationWithBlock(^(UIView *self) {
-        ((void (*)(id, SEL))*slot)(self, sel);
-        if (!B(@"useRoundedCCModules")) return;
-        CGSize sz = self.bounds.size;
-        if (MIN(sz.width, sz.height) < 40) return;           // leave small inline sliders (lock screen, Now Playing) alone
-        CapsuleMasks(self, 0);
-        if (IsSliderView(self)) FixSliderFill(self); else FixSlidersIn(self, 0);
-        __weak UIView *weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            UIView *v = weakSelf;
-            if (v && B(@"useRoundedCCModules")) { CapsuleMasks(v, 0); if (IsSliderView(v)) FixSliderFill(v); else FixSlidersIn(v, 0); }
-        });
-    });
-    MSHookMessageEx(c, sel, imp, slot);
-    Log(@"hooked -[%s layoutSubviews] (media volume)", clsName);
-}
-static void HookMediaVolume(void) {
-    for (NSString *cls in @[@"MRUContinuousSliderView", @"MediaControlsVolumeSlider", @"MediaControlsMasterVolumeSlider",
-                            @"MRUVolumeView", @"MRUVolumeBackgroundView", @"MediaControlsVolumeContainerView"])
-        HookMediaVolumeLayout(cls.UTF8String);
-    for (NSString *cls in @[@"MRUContinuousSliderView", @"MediaControlsVolumeSlider", @"MRUVolumeView"])
-        for (NSString *sel in @[@"setContinuousSliderCornerRadius:", @"setContinuousCornerRadius:", @"_setContinuousCornerRadius:", @"setCornerRadius:"])
-            ForceRadiusSetter(cls.UTF8String, sel);
-}
-
-// The expanded platter is drawn next to the module content (same size), not inside it: round those too.
-static void RoundModuleSiblings(UIView *content) {
-    UIView *parent = content.superview;
-    if (!parent) return;
-    CGSize sz = content.bounds.size;
-    CGFloat r = ModuleRadius(sz);
-    for (UIView *sib in parent.subviews) {
-        if (sib == content) continue;
-        CGSize s2 = sib.bounds.size;
-        if (fabs(s2.width - sz.width) < 16 && fabs(s2.height - sz.height) < 16 && s2.width > 20 && s2.height > 20 && !IsGlyphLike(sib)) {
-            if (gBefore17) RoundLayerOfModule(sib);
-            else { ApplyRadius(sib, r); if (!sib.clipsToBounds && ![sib isKindOfClass:UIVisualEffectView.class]) sib.clipsToBounds = YES; }
-            RoundInnerLayers(sib, s2, 0);
-        }
-    }
-    CGSize ps = parent.bounds.size;
-    if (fabs(ps.width - sz.width) < 16 && fabs(ps.height - sz.height) < 16) ApplyRadius(parent, r);
-}
-static void new_ccContainer_layout(UIView *self, SEL _cmd) {
-    orig_ccContainer_layout(self, _cmd);
-    if (!B(@"useRoundedCCModules")) return;
-    RoundModuleView(self);
-    RoundModuleSiblings(self);
-    FixSlidersIn(self, 0);
-    __weak UIView *weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIView *v = weakSelf;
-        if (v && B(@"useRoundedCCModules")) { RoundModuleView(v); RoundModuleSiblings(v); FixSlidersIn(v, 0); }
-    });
-}
-static void (*orig_ccModuleContainer_layout)(UIView *, SEL);
-static void new_ccModuleContainer_layout(UIView *self, SEL _cmd) {
-    orig_ccModuleContainer_layout(self, _cmd);
-    if (!B(@"useRoundedCCModules")) return;
-    // round the module's own background layers (same size as this container)
-    CGSize sz = self.bounds.size;
-    if (sz.width < 20 || sz.height < 20) return;
-    for (UIView *sv in self.subviews) {
-        CGSize s2 = sv.bounds.size;
-        if (fabs(s2.width - sz.width) < 16 && fabs(s2.height - sz.height) < 16 && !IsGlyphLike(sv)) ApplyRadius(sv, ModuleRadius(s2));
-    }
 }
 
 // Bluetooth & WiFi: really power off when turned off from Control Center
@@ -2086,10 +2109,8 @@ static void new_btTapped(id self, SEL _cmd, id sender) { orig_btTapped(self, _cm
 
 // The connectivity module is a bundle that loads the first time Control Center opens: hook it then.
 static void TryHookCCModules(void) {
-    static BOOL statusDone, labelDone, containerDone, wifiDone, btDone, sliderDone;
-    if (!sliderDone && objc_getClass("CCUIContinuousSliderView")) { HookSliderRadiusSetters(); sliderDone = YES; }
-    static BOOL mediaDone;
-    if (!mediaDone && objc_getClass("MRUContinuousSliderView")) { HookMediaVolume(); mediaDone = YES; }
+    static BOOL statusDone, labelDone, roundDone, wifiDone, btDone;
+    if (!roundDone && objc_getClass("CCUIContentModuleContentContainerView") && objc_getClass("CCUIContinuousSliderView")) { HookRoundModules(); roundDone = YES; }
     static BOOL c18Done;
     if (!c18Done && objc_getClass("C18VolumeView")) { Hook("C18VolumeView", @selector(layoutSubviews), (IMP)new_c18Volume_layout, (IMP *)&orig_c18Volume_layout); c18Done = YES; }
     if (!statusDone && objc_getClass("CCUIStatusLabelViewController"))
@@ -2099,12 +2120,6 @@ static void TryHookCCModules(void) {
         Hook("CCUIStatusLabel", @selector(setAlpha:), (IMP)new_ccStatusLabel_setAlpha, (IMP *)&orig_ccStatusLabel_setAlpha);
         Hook("CCUIStatusLabel", @selector(setHidden:), (IMP)new_ccStatusLabel_setHidden, (IMP *)&orig_ccStatusLabel_setHidden);
         labelDone = YES;
-    }
-    if (!containerDone && objc_getClass("CCUIContentModuleContentContainerView")) {
-        Hook("CCUIContentModuleContentContainerView", @selector(layoutSubviews), (IMP)new_ccContainer_layout, (IMP *)&orig_ccContainer_layout);
-        if (objc_getClass("CCUIContentModuleContainerView"))
-            Hook("CCUIContentModuleContainerView", @selector(layoutSubviews), (IMP)new_ccModuleContainer_layout, (IMP *)&orig_ccModuleContainer_layout);
-        containerDone = YES;
     }
     if (!wifiDone && objc_getClass("CCUIConnectivityWifiViewController"))
         { Hook("CCUIConnectivityWifiViewController", NSSelectorFromString(@"buttonTapped:"), (IMP)new_wifiTapped, (IMP *)&orig_wifiTapped); wifiDone = YES; }
