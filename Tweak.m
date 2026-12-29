@@ -2508,6 +2508,21 @@ static BOOL SpecIsGroup(id spec) {
     @try { return [[spec valueForKey:@"cellType"] integerValue] == 0; } @catch (NSException *e) { return NO; }
 }
 
+// iOS slides rows in (VPN, Family) while the page opens. A row that is still on its way when the table is reloaded
+// stays behind at its old place, on top of the list, until its animation is over: a second VPN row for half a second.
+// A cell that the reloaded table doesn't count as one of its rows is such a leftover. The table shows it again by
+// itself if it ever reuses it.
+static void HideLeftoverRows(UITableView *tv) {
+    if (![tv isKindOfClass:UITableView.class] || !tv.window) return;
+    [tv layoutIfNeeded];
+    NSArray *rows = tv.visibleCells;
+    if (!rows.count) return;
+    NSMutableArray<UIView *> *all = [tv.subviews mutableCopy];
+    for (UIView *v in tv.subviews) if ([NSStringFromClass(v.class) containsString:@"WrapperView"]) [all addObjectsFromArray:v.subviews];
+    for (UIView *v in all)
+        if ([v isKindOfClass:UITableViewCell.class] && !v.hidden && ![rows containsObject:v] && ![tv indexPathForCell:(UITableViewCell *)v]) v.hidden = YES;
+}
+
 static void OrganizeSettings(id ctrl) {
     if (!B(@"groupSettingsApps")) return;
     NSArray *cur = [ctrl valueForKey:@"_specifiers"];
@@ -2606,7 +2621,7 @@ static void OrganizeSettings(id ctrl) {
         if ([ctrl respondsToSelector:@selector(setSpecifiers:)]) [ctrl performSelector:@selector(setSpecifiers:) withObject:kept];
         else { [ctrl setValue:kept forKey:@"_specifiers"]; }
         UITableView *tv = [ctrl respondsToSelector:@selector(table)] ? [ctrl performSelector:@selector(table)] : nil;
-        [UIView performWithoutAnimation:^{ [tv reloadData]; }];
+        [UIView performWithoutAnimation:^{ [tv reloadData]; HideLeftoverRows(tv); }];
     } @catch (NSException *e) { Log(@"OrganizeSettings: %@", e); }
 }
 
