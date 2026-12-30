@@ -1416,8 +1416,24 @@ static void new_dictPressed2(id self, SEL _cmd, id btn, id ev, BOOL running) {
     orig_dictPressed2(self, _cmd, btn, ev, running);
 }
 
+// As large as the globe on the other side and level with it. iOS lines the two up by the lower edge of their pictures, and the globe's
+// is 31.7 points high: the plain symbol (25 x 19.7) came out smaller and 5.5 points too low. So it is drawn in the middle of an equal one.
+static UIImage *DismissImage(void) {
+    static UIImage *made;
+    if (made) return made;
+    UIImage *i = [UIImage systemImageNamed:@"keyboard.chevron.compact.down" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightRegular]];
+    if (!i) return nil;
+    CGFloat side = 95 / 3.0;
+    UIImage *d = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side)] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+        CGFloat fit = MIN(1, side / MAX(i.size.width, 1)), w = i.size.width * fit, h = i.size.height * fit;
+        [i drawInRect:CGRectMake((side - w) / 2, (side - h) / 2 + .5, w, h)];
+    }];
+    return made = [d imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
 static void SetDismissImage(UIView *root) {
-    UIImage *img = [UIImage systemImageNamed:@"keyboard.chevron.compact.down"];
+    UIImage *img = DismissImage();
+    if (!img) return;
     for (UIView *sv in root.subviews) {
         if ([sv isKindOfClass:UIButton.class]) {
             UIButton *b = (UIButton *)sv;
@@ -1439,8 +1455,8 @@ static void new_dock_layout(UIViewController *self, SEL _cmd) {
     UIView *v = Get(item, @"button") ?: Get(item, @"view");
     if ([v isKindOfClass:UIView.class]) SetDismissImage(v.superview ? v : v);
     if ([v isKindOfClass:UIButton.class]) {
-        UIImage *img = [UIImage systemImageNamed:@"keyboard.chevron.compact.down"];
-        [(UIButton *)v setImage:img forState:UIControlStateNormal];
+        UIImage *img = DismissImage();
+        if (img && [(UIButton *)v imageForState:UIControlStateNormal] != img) [(UIButton *)v setImage:img forState:UIControlStateNormal];
     }
 }
 
